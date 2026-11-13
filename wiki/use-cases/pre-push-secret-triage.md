@@ -127,6 +127,29 @@ supposed to have and the corpus is the demonstration of it.
 - **34 files is small.** Enough to show the ranges overlap; not enough to characterise a
   model's behaviour on a codebase.
 
+## The script's diff mode was broken until 2026-10-14
+
+`scripts/triage-secrets.py` ran `["diff", "HEAD", …]` — the **system `diff`**, not git — because the
+argv was missing `"git"`. GNU diff rejected `--name-only`, the stderr was captured and dropped,
+and the tool printed *"nothing changed, so nothing to triage"* for every diff it was asked to
+rank. Both the default and `--staged` modes were affected, so following the "run the triage
+before a push" rule produced an empty run and no ranking at all — the silent-success shape this
+page warns about.
+
+Fixed: `git` is in the argv, and a non-zero git exit now dies loudly rather than printing an
+empty result. Verified by ranking a real 5-file diff.
+
+Two more fixes the same day, both about the engine being absent rather than wrong:
+
+- The CLI has a shim at `~/.local/bin/onesystem`. `package.json` declares the bin, but
+  `install.sh` has no PATH stage, so the bare name never resolved — every instruction that said
+  `onesystem start` (including this script's own error message) named a command that did not
+  exist. The shim resolves the checkout from `$ONESYSTEM_DIR`, the installer's default, or the
+  dev checkout.
+- The script **starts the engine itself** when nothing answers on `:7331`. The daemon exits after
+  ten idle minutes by design, so an unattended pre-push run used to come back with no ranking at
+  all — the same silent-success shape, from a different cause.
+
 ## See also
 
 [MCP tools](../reference/mcp-tools.md) · [Answer payload](../reference/answer-payload.md) ·
