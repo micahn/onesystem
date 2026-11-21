@@ -41,6 +41,12 @@ things:
    systematic ones do not.
 3. **What it costs** — latency, memory, and whether two of them fit on the card at once.
 
+> **Read the date before using this table.** These numbers are from 2026-09-29, and the laya
+> column is its **0.3.21 encoder**. laya 0.5.0 (2026-11-19) made **vega** the default — a
+> different engine, with calibrated probabilities, conformal sets and an `abstain` flag — so
+> the laya row does not describe what `pip install laya` gives you now. Re-run the 100 cases
+> before choosing from this table. rizzo's code has not changed since 2026-09-25.
+
 ## The three, measured
 
 100 cases across three corpora: 20 and 44 software-engineering decisions, 36 across

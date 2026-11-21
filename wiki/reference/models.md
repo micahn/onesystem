@@ -41,6 +41,14 @@ Its 34-label behaviour is worth reading if you hit a warning: 34 labels measured
 than a hand-picked 10 on the same input. The clamp is real; it was not the cause of the bad
 result it was blamed for.
 
+**0.5 changed what "laya" means (2026-11-19).** Since 0.5.0 the default is not the encoder
+above but [vega](https://github.com/NandhaKishorM/vegaml): a 14.3M decision engine over a
+frozen 0.8B reader, with calibrated probabilities, conformal prediction sets, an `abstain`
+flag and continuous learning. `laya.Agent("convaiinnovations/laya")` still loads the classic
+encoder. The answer keeps laya's shape (`choice`, `score`, `noul`, `probabilities`,
+`answer_confidence`) and adds vega's fields; `laya-mcp-server` still ships. It needs torch,
+so it needs a PyTorch-supported accelerator or CPU.
+
 ## julia
 
 **<https://huggingface.co/SupersonicLabs/Julia-1>** (package `supersonic-julia`)
@@ -72,6 +80,11 @@ as a gate: 52 of 52 correct in its high-confidence band.
 
 It also has its own benchmark suite and published results upstream, which are worth reading
 if you want numbers that are not from this machine.
+
+**Upstream is quiet (checked 2026-11-21).** `rizzo-flow` has had no code commits since
+2026-09-25; there are 11 open issues and 14 open PRs, and the org's recent work is
+`rizzo-pii` and `rizzo-ocr`, not the decision engine. The weights and runtime here are
+unchanged and the measurements still hold, but do not expect fixes upstream.
 
 ## When to read past this wiki
 
