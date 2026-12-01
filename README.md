@@ -139,6 +139,10 @@ OpenCode sessions -> plugin -> shared HTTP daemon -> local MCP process -> GPU
 ```
 
 - The plugin registers native tools from `GET /catalog` and sends calls to `POST /call`.
+- It also adds one host tool, `triage_secrets`, when the local `triage-secrets` script is
+  installed at `~/Jarvis_Home/scripts/triage-secrets.py` (or `$ONESYSTEM_TRIAGE`). The tool
+  runs the script with `--json` and returns that ranking. It ranks credential risk; it does
+  not block.
 - Startup and status checks load no model. The first backend request starts the process.
 - An atomic file lock and the listening port prevent duplicate daemons.
 - After 600 seconds idle, local backends stop. Once all are cold, a previously used

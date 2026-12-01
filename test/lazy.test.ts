@@ -3,7 +3,7 @@
  * that health, catalog, and plugin setup load nothing. Idle tests use a short window.
  */
 
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,10 +14,19 @@ import plugin from "../src/plugin/index.ts"
 
 const cleanups: (() => Promise<void>)[] = []
 const dirs: string[] = []
+const savedTriage = process.env.ONESYSTEM_TRIAGE
+
+beforeEach(() => {
+  // The optional triage tool is a host tool. This file is about the daemon's catalog,
+  // so keep it off: a script on the test machine would add a second registered tool.
+  process.env.ONESYSTEM_TRIAGE = join(tmpdir(), "onesystem-no-triage-script.py")
+})
 
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!().catch(() => {})
   while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true })
+  if (savedTriage === undefined) delete process.env.ONESYSTEM_TRIAGE
+  else process.env.ONESYSTEM_TRIAGE = savedTriage
 })
 
 async function workspace(): Promise<{ dir: string; marker: string; port: number }> {

@@ -2,7 +2,7 @@
  * Verify native tool registration, forwarding, and recovery after daemon shutdown.
  */
 
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,10 +11,19 @@ import { startStubDaemon, STUB_TOOLS, type StubDaemon } from "./fixtures/stub-da
 
 const cleanups: (() => Promise<void>)[] = []
 const dirs: string[] = []
+const savedTriage = process.env.ONESYSTEM_TRIAGE
+
+beforeEach(() => {
+  // These tests are about the daemon's catalog. Point the optional triage tool at nothing,
+  // or a script installed on the test machine would add a third tool to every assertion.
+  process.env.ONESYSTEM_TRIAGE = join(tmpdir(), "onesystem-no-triage-script.py")
+})
 
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!().catch(() => {})
   while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true })
+  if (savedTriage === undefined) delete process.env.ONESYSTEM_TRIAGE
+  else process.env.ONESYSTEM_TRIAGE = savedTriage
 })
 
 interface Harness {
