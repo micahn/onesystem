@@ -33,11 +33,13 @@ export function resolveTriageScript(
 ): string | null {
   const explicit = env.ONESYSTEM_TRIAGE?.trim()
   if (explicit) return existsSync(explicit) ? explicit : null
-  // The v2 home. The old vault path is a shim for other callers for one release; do not
-  // auto-detect it here, or a machine with only the v1 script gets a tool that always
-  // refuses. Set ONESYSTEM_TRIAGE to use it on purpose.
-  const path = join(home, "Jarvis_Home", "scripts", "triage-secrets.py")
-  return existsSync(path) ? path : null
+  // The new home wins. The old path is a shim to it for one release, so a caller that has
+  // not moved yet still finds a working v2 script there.
+  const candidates = [
+    join(home, "Jarvis_Home", "scripts", "triage-secrets.py"),
+    join(home, "Vault", "onesystem", "scripts", "triage-secrets.py"),
+  ]
+  return candidates.find((path) => existsSync(path)) ?? null
 }
 
 function python(): string {

@@ -170,7 +170,7 @@ describe("the triage tool uses the v2 --json interface", () => {
 })
 
 describe("where the script is found", () => {
-  test("the v2 home is found, and the old path alone does not register a v1 tool", async () => {
+  test("the new home wins, and the old path is the fallback for its last release", async () => {
     const dir = await mkdtemp(join(tmpdir(), "onesystem-home-"))
     dirs.push(dir)
     const newHome = join(dir, "Jarvis_Home", "scripts")
@@ -178,12 +178,15 @@ describe("where the script is found", () => {
     const { mkdir } = await import("node:fs/promises")
     await mkdir(newHome, { recursive: true })
     await mkdir(oldPath, { recursive: true })
-    await writeFile(join(oldPath, "triage-secrets.py"), "")
+    const oldScript = join(oldPath, "triage-secrets.py")
+    const newScript = join(newHome, "triage-secrets.py")
+    await writeFile(oldScript, "")
+    await writeFile(newScript, "")
 
-    // The old path is a shim for other callers, not a v2 implementation.
-    expect(resolveTriageScript({}, dir)).toBe(null)
-    await writeFile(join(newHome, "triage-secrets.py"), "")
-    expect(resolveTriageScript({}, dir)).toBe(join(newHome, "triage-secrets.py"))
+    expect(resolveTriageScript({}, dir)).toBe(newScript)
+    await rm(newScript)
+    // The old path is a shim that execs the new home; it stays a valid fallback.
+    expect(resolveTriageScript({}, dir)).toBe(oldScript)
   })
 
   test("an explicit override wins, and a missing one registers nothing", async () => {
