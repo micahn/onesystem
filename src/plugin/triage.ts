@@ -78,7 +78,9 @@ export function runTriage(script: string, input: TriageInput = {}, signal?: Abor
     signal?.addEventListener("abort", abort, { once: true })
 
     // The document is a ranking, not a bundle; a few MB is already far past useful.
-    child.stdout?.on("data", (d) => (stdout += String(d).slice(0, 4_000_000)))
+    child.stdout?.on("data", (d) => {
+      if (stdout.length < 4_000_000) stdout += String(d)
+    })
     child.stderr?.on("data", (d) => (stderr = (stderr + String(d)).slice(-4000)))
     child.on("error", (err) => finish(new Error(`could not run ${python()}: ${err.message}`)))
     child.on("close", (code) => {
