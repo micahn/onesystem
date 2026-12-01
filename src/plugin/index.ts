@@ -11,6 +11,7 @@ import { planNames } from "../naming.ts"
 import { resolve as resolveRouting } from "../routing.ts"
 import { askDaemon, defaultCli, pluginLog, run } from "./discover.ts"
 import { registerTools } from "./tools.ts"
+import { triageTool } from "./triage.ts"
 
 const log = pluginLog
 
@@ -90,7 +91,16 @@ export default Plugin.define({
     try {
       // planTools applies the shared naming rules to these candidates.
       const candidates = configured.map((r) => ({ backend: r.backend, serverName: r.serverName }))
-      registration = await registerTools(ctx, base, candidates, route?.preferred, CATALOG_TIMEOUT_MS)
+      // The triage tool runs on the host and is optional: no script, no tool.
+      const triage = triageTool()
+      registration = await registerTools(
+        ctx,
+        base,
+        candidates,
+        route?.preferred,
+        CATALOG_TIMEOUT_MS,
+        triage ? [triage] : [],
+      )
     } catch (err) {
       log("could not register tools", { error: String(err) })
       return async () => {}

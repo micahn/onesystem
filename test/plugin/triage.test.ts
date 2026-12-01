@@ -66,6 +66,11 @@ const DOC = {
   skipped: [],
 }
 
+/** Python has no JSON literals; parse a JSON string instead of emitting `false`. */
+function emit(doc: unknown): string {
+  return `print(json.dumps(json.loads(${JSON.stringify(JSON.stringify(doc))})))\n`
+}
+
 async function harness(script: string): Promise<Harness> {
   process.env.ONESYSTEM_TRIAGE = script
   const stub = await startStubDaemon({ laya: STUB_TOOLS.laya })
@@ -89,7 +94,7 @@ async function harness(script: string): Promise<Harness> {
 
 describe("the triage tool uses the v2 --json interface", () => {
   test("the plugin registers triage_secrets beside the model tools", async () => {
-    const { script } = await fakeScript(`print(json.dumps(${JSON.stringify(DOC)}))\n`)
+    const { script } = await fakeScript(emit(DOC))
     const h = await harness(script)
     const names = h.registered.map((r) => r.name)
     expect(names).toContain("triage_secrets")
@@ -98,7 +103,7 @@ describe("the triage tool uses the v2 --json interface", () => {
   })
 
   test("a call passes --json, and --staged and the paths when given", async () => {
-    const { script, argv } = await fakeScript(`print(json.dumps(${JSON.stringify(DOC)}))\n`)
+    const { script, argv } = await fakeScript(emit(DOC))
     const h = await harness(script)
     const tool = h.registered.find((r) => r.name === "triage_secrets")!
     const answer = await tool.execute({ staged: true, paths: ["a.txt", "b.txt"] })
@@ -107,7 +112,7 @@ describe("the triage tool uses the v2 --json interface", () => {
   })
 
   test("it asks for the diff when no arguments are given", async () => {
-    const { script, argv } = await fakeScript(`print(json.dumps(${JSON.stringify(DOC)}))\n`)
+    const { script, argv } = await fakeScript(emit(DOC))
     const h = await harness(script)
     await h.registered.find((r) => r.name === "triage_secrets")!.execute({})
     expect(JSON.parse(await readFile(argv, "utf8"))).toEqual(["--json"])
@@ -115,7 +120,7 @@ describe("the triage tool uses the v2 --json interface", () => {
 
   test("an empty diff is a valid document, not an error", async () => {
     const empty = { ...DOC, files: [], skipped: [] }
-    const { script } = await fakeScript(`print(json.dumps(${JSON.stringify(empty)}))\n`)
+    const { script } = await fakeScript(emit(empty))
     const h = await harness(script)
     const answer = await h.registered.find((r) => r.name === "triage_secrets")!.execute({})
     expect(JSON.parse(answer.content).files).toEqual([])
@@ -129,7 +134,7 @@ describe("the triage tool uses the v2 --json interface", () => {
   })
 
   test("a version 1 document is refused", async () => {
-    const { script } = await fakeScript(`print(json.dumps(${JSON.stringify({ ...DOC, version: 1 })}))\n`)
+    const { script } = await fakeScript(emit({ ...DOC, version: 1 }))
     const h = await harness(script)
     const tool = h.registered.find((r) => r.name === "triage_secrets")!
     await expect(tool.execute({})).rejects.toThrow(/version 2/)
@@ -165,7 +170,7 @@ describe("the triage tool uses the v2 --json interface", () => {
 })
 
 describe("where the script is found", () => {
-  test("the new home is preferred, then the old path that shims to it", async () => {
+  test("the v2 home is found, and the old path alone does not register a v1 tool", async () => {
     const dir = await mkdtemp(join(tmpdir(), "onesystem-home-"))
     dirs.push(dir)
     const newHome = join(dir, "Jarvis_Home", "scripts")
@@ -173,12 +178,12 @@ describe("where the script is found", () => {
     const { mkdir } = await import("node:fs/promises")
     await mkdir(newHome, { recursive: true })
     await mkdir(oldPath, { recursive: true })
-    await writeFile(join(newHome, "triage-secrets.py"), "")
     await writeFile(join(oldPath, "triage-secrets.py"), "")
 
+    // The old path is a shim for other callers, not a v2 implementation.
+    expect(resolveTriageScript({}, dir)).toBe(null)
+    await writeFile(join(newHome, "triage-secrets.py"), "")
     expect(resolveTriageScript({}, dir)).toBe(join(newHome, "triage-secrets.py"))
-    await rm(join(newHome, "triage-secrets.py"))
-    expect(resolveTriageScript({}, dir)).toBe(join(oldPath, "triage-secrets.py"))
   })
 
   test("an explicit override wins, and a missing one registers nothing", async () => {

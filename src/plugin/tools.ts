@@ -24,6 +24,11 @@ export interface JsonTool {
   name: string
   description: string
   inputSchema: unknown
+  /** The backend and wire tool name; set on catalog tools, unset on host-side tools. */
+  backend?: string
+  tool?: string
+  /** A host-side tool (the triage caller). Catalog tools leave this unset and forward. */
+  execute?: (input: unknown, context: { signal?: AbortSignal }) => Promise<{ content: string }>
 }
 
 /**
@@ -128,6 +133,7 @@ export async function registerTools(
   candidates: NameCandidate[] | undefined,
   preferred: string | undefined,
   catalogTimeoutMs = 10_000,
+  extra: JsonTool[] = [],
 ): Promise<{ dispose: () => Promise<void>; names: string[]; unreachable: { backend: string; error: string }[] }> {
   const catalog = await readCatalog(base, catalogTimeoutMs)
   if (!catalog) throw new Error(`could not read the tool catalog from ${base}/catalog`)
@@ -138,15 +144,20 @@ export async function registerTools(
     process.stderr.write(`[onesystem:plugin] ${u.backend} is unreachable: ${u.error}\n`)
   }
 
+  // Catalog tools forward to the daemon; extras run on the host. Both land in one editor
+  // pass, so the registry reloads once and a host tool does not depend on the catalog.
+  const all: JsonTool[] = [...tools, ...extra]
+
   const registration = await ctx.tool.transform((editor) => {
-    for (const t of tools) {
+    for (const t of all) {
       editor.add({
         name: t.name,
         description: t.description,
         // OpenCode accepts the catalog's JSON schema directly.
         input: t.inputSchema,
         async execute(input: unknown, context: { signal?: AbortSignal }) {
-          const text = await callTool(base, t.backend, t.tool, input, context?.signal)
+          if (t.execute) return t.execute(input, context)
+          const text = await callTool(base, t.backend!, t.tool!, input, context?.signal)
           return { content: text }
         },
       })
@@ -158,7 +169,7 @@ export async function registerTools(
     process.stderr.write(`[onesystem:plugin] tool reload failed: ${String(err)}\n`)
   })
 
-  return { dispose: () => registration.dispose(), names: tools.map((t) => t.name), unreachable }
+  return { dispose: () => registration.dispose(), names: all.map((t) => t.name), unreachable }
 }
 
 export type { Plugin }
