@@ -1,0 +1,22 @@
+# The Bun and Node toolchain this repository builds and tests with.
+#
+# The build is Bun scripts. This file pins the exact releases, so the checkout
+# decides the version, not the machine. Install them once with `mise install`,
+# then run tools through `mise exec -- bun`; the harness gate reads the check
+# task below and runs it with `mise run check`.
+
+[tools]
+bun = "1.4.5"
+node = "26.13.1"
+
+[tasks.check]
+description = "Install dependencies, type-check, and run the test suite"
+# A serial run is deliberate. Bun gives `--parallel` each file its own worker,
+# which hides a leaked `process.exitCode`; the serial run exits with the first
+# failure a user would see, including the lock-busy code daemon-race sets.
+run = """
+set -eu
+bun install --frozen-lockfile
+bun run typecheck
+bun test
+"""

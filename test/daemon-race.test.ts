@@ -26,6 +26,15 @@ afterEach(async () => {
 
 const CLI = new URL("../src/cli.ts", import.meta.url).pathname
 
+/**
+ * Put the exit code back the way the test found it. Bun ignores a write of
+ * `undefined`, so an unset code must be cleared with 0; otherwise the
+ * lock-busy code these tests provoke stays set and a passing serial run exits 3.
+ */
+function restoreExitCode(previous: typeof process.exitCode) {
+  process.exitCode = previous ?? 0
+}
+
 /** Run the real CLI and resolve with its exit code. */
 function cli(args: string[], env: Record<string, string> = {}): Promise<number> {
   return new Promise((resolve) => {
@@ -78,7 +87,7 @@ describe("the lock race, between two real processes", () => {
 
     // A second daemon in this same process, against the same lock.
     const previous = process.exitCode
-    process.exitCode = undefined
+    process.exitCode = 0
     try {
       await expect(
         runDaemon(testConfig(0), {
@@ -90,7 +99,7 @@ describe("the lock race, between two real processes", () => {
       // And the exit code the CLI's `start` reads to tell this apart from a crash.
       expect(process.exitCode as number | undefined).toBe(LOCK_BUSY_EXIT)
     } finally {
-      process.exitCode = previous
+      restoreExitCode(previous)
     }
   }, 20_000)
 
@@ -126,7 +135,7 @@ describe("the lock race, between two real processes", () => {
     await Bun.write(lockFile, JSON.stringify({ ...record, pid: 0x7ffffffe, startedAt: new Date().toISOString() }))
 
     const previous = process.exitCode
-    process.exitCode = undefined
+    process.exitCode = 0
     try {
       await expect(
         runDaemon(testConfig(0), {
@@ -137,7 +146,7 @@ describe("the lock race, between two real processes", () => {
       ).rejects.toBeInstanceOf(LockBusy)
       expect(process.exitCode as number | undefined).toBe(LOCK_BUSY_EXIT)
     } finally {
-      process.exitCode = previous
+      restoreExitCode(previous)
     }
   }, 20_000)
 
@@ -177,7 +186,7 @@ describe("the lock race, between two real processes", () => {
     )
 
     const previous = process.exitCode
-    process.exitCode = undefined
+    process.exitCode = 0
     try {
       await expect(
         runDaemon(testConfig(0), {
@@ -188,7 +197,7 @@ describe("the lock race, between two real processes", () => {
       ).rejects.toBeInstanceOf(LockBusy)
       expect(process.exitCode as number | undefined).toBe(LOCK_BUSY_EXIT)
     } finally {
-      process.exitCode = previous
+      restoreExitCode(previous)
     }
   }, 20_000)
 

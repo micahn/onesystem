@@ -67,8 +67,10 @@ die() {
 }
 
 # Bring a checkout to date: pull what is there, clone when nothing is.
+# A linked worktree keeps `.git` as a file, so test for either form. A `-d`
+# test alone treats a worktree as empty and clones over it.
 bring_up_to_date() {
-  if [[ -d "$1/.git" ]]; then
+  if [[ -e "$1/.git" ]]; then
     step "updating $1"
     git -C "$1" pull --ff-only || warn "could not pull; continuing with what is on disk"
     ok "updated"
@@ -169,7 +171,11 @@ if (( ${#absent[@]} )); then
 fi
 
 command -v bun >/dev/null 2>&1 && ok "bun $(bun --version)" || missing+=("bun")
-command -v uv >/dev/null 2>&1 && ok "uv $(uv --version 2>/dev/null | head -1)" || missing+=("uv")
+if command -v uv >/dev/null 2>&1; then
+  ok "uv $(mise exec -- uv --version 2>/dev/null | head -1)"
+else
+  warn "uv is missing; run: mise use -g uv"
+fi
 
 # Detect the vendor with lspci. AMD also needs rocm-smi for its gfx target.
 VENDOR="unknown"
