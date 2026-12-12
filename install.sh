@@ -149,27 +149,31 @@ missing=()
 command -v git >/dev/null 2>&1 || missing+=("git")
 command -v curl >/dev/null 2>&1 || missing+=("curl")
 
-# Install bun and uv through mise, which is guaranteed here. It needs no sudo, and
-# it is the tool this project already tells people to use.
+# The checkout's mise.toml pins the toolchain. mise is a requirement even when the
+# host already has bun and uv, because every command below runs through it.
+command -v mise >/dev/null 2>&1 || die "mise is required to install the pinned toolchain, and it is not on PATH"
+
+# Bootstrap bun and uv before the checkout is known. After the source stage,
+# `mise install` switches bun to the version the checkout pins.
 absent=()
 for tool in bun uv; do
   command -v "$tool" >/dev/null 2>&1 || absent+=("$tool")
 done
 if (( ${#absent[@]} )); then
-  if command -v mise >/dev/null 2>&1; then
-    step "mise install ${absent[*]}"
-    mise use -g "${absent[@]}" >/dev/null 2>&1 || warn "mise could not install ${absent[*]}"
-    # Shims only reach a new shell after mise activates; the installer cannot
-    # modify its own PATH back in, so add them here.
-    shims="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
-    [[ -d "$shims" ]] && PATH="$shims:$PATH"
-  else
-    die "mise is required to install ${absent[*]}, and it is not on PATH"
-  fi
+  step "mise install ${absent[*]}"
+  mise use -g "${absent[@]}" >/dev/null 2>&1 || warn "mise could not install ${absent[*]}"
+  # Shims only reach a new shell after mise activates; the installer cannot
+  # modify its own PATH back in, so add them here.
+  shims="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
+  [[ -d "$shims" ]] && PATH="$shims:$PATH"
 fi
 
-command -v bun >/dev/null 2>&1 && ok "bun $(bun --version)" || missing+=("bun")
-command -v uv >/dev/null 2>&1 && ok "uv $(uv --version 2>/dev/null | head -1)" || missing+=("uv")
+command -v bun >/dev/null 2>&1 && ok "bun $(mise exec -- bun --version)" || missing+=("bun")
+if command -v uv >/dev/null 2>&1; then
+  ok "uv $(mise exec -- uv --version 2>/dev/null | head -1)"
+else
+  warn "uv is missing; run: mise use -g uv"
+fi
 
 # Detect the vendor with lspci. AMD also needs rocm-smi for its gfx target.
 VENDOR="unknown"
@@ -263,8 +267,14 @@ cd "$INSTALL_DIR"
 
 stage "Dependencies"
 
+# The checkout's mise.toml pins bun and node. Install those versions here, then
+# run every bun command through mise exec, so the checkout decides the toolchain.
+step "mise install"
+mise install || die "mise install failed"
+ok "pinned toolchain installed"
+
 step "bun install"
-bun install || die "bun install failed"
+mise exec -- bun install || die "bun install failed"
 ok "dependencies installed"
 
 stage "Config"
@@ -274,14 +284,14 @@ if [[ -f "$CONFIG" ]]; then
   # A config that will not load stops every command, so check it rather than assume.
   # `status` loads the config and loads no model, and exits 2 only when the config is
   # unreadable; its stderr already names the command that repairs it.
-  if problem=$(bun run src/cli.ts status 2>&1 >/dev/null); then
+  if problem=$(mise exec -- bun run src/cli.ts status 2>&1 >/dev/null); then
     ok "already there: $CONFIG"
     note "  'onesystem install' updates model paths."
   else
     CONFIG_OK=0
     warn "$CONFIG will not load:"
     printf '%s\n' "$problem" | sed 's/^/    /'
-    SKIPPED+=("repair it: bun run src/cli.ts doctor --fix")
+    SKIPPED+=("repair it: mise exec -- bun run src/cli.ts doctor --fix")
   fi
 else
   mkdir -p "$CONFIG_DIR"
@@ -294,7 +304,7 @@ stage "Model"
 
 # The plugin registers and runs with no model at all, so this is a choice rather than a step.
 # The download is several GB, and doing it unasked is the installer's one real overreach.
-INSTALLED=$(bun run src/cli.ts runtimes 2>/dev/null | awk '$2 == "ok" { print $1 }' || true)
+INSTALLED=$(mise exec -- bun run src/cli.ts runtimes 2>/dev/null | awk '$2 == "ok" { print $1 }' || true)
 [[ -n "$INSTALLED" ]] && ok "already installed: $(tr '\n' ' ' <<<"$INSTALLED")"
 
 # Installing a runtime builds it, downloads weights, and only then writes the config, so
@@ -325,7 +335,7 @@ else
   if (( ${#WANTED[@]} )); then
     note "Downloads PyTorch and builds a runtime per model. Several GB each, several minutes."
     for m in "${WANTED[@]}"; do
-      bun run src/cli.ts install "$m" || die "install $m failed"
+      mise exec -- bun run src/cli.ts install "$m" || die "install $m failed"
       ok "$m installed and configured"
       DONE+=("model: $m")
     done
@@ -335,7 +345,7 @@ else
   elif (( ! ${#SELECTED[@]} )); then
     if [[ -z "$INSTALLED" ]]; then
       note "no model installed. The plugin registers; its tools stay absent until you do."
-      SKIPPED+=("install a model: bun run src/cli.ts install laya")
+      SKIPPED+=("install a model: mise exec -- bun run src/cli.ts install laya")
       [[ -t 0 ]] || SKIPPED+=("or set ONESYSTEM_MODEL=laya before running the installer")
     fi
   else
@@ -348,7 +358,7 @@ stage "opencode plugin"
 # Writes <opencode-config-dir>/plugins/onesystem/{index,tui}.ts, each a one-line re-export
 # of the checkout. opencode discovers the directory itself, so opencode.json is not touched.
 PLUGIN_DIR="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}/plugins/onesystem"
-if bun run src/cli.ts register-plugin; then
+if mise exec -- bun run src/cli.ts register-plugin; then
   DONE+=("plugin registered in opencode's plugins directory")
 else
   SKIPPED+=("add the plugin by hand: create $PLUGIN_DIR with index.ts and tui.ts")
@@ -358,17 +368,17 @@ stage "Verify"
 
 if [[ -z "$INSTALLED" ]]; then
   ok "plugin registered; no model to start"
-  note "  bun run src/cli.ts install laya   then re-run this script"
+  note "  mise exec -- bun run src/cli.ts install laya   then re-run this script"
 else
-  bun run src/cli.ts start >/dev/null 2>&1 || true
+  mise exec -- bun run src/cli.ts start >/dev/null 2>&1 || true
   sleep 1
-  if bun run src/cli.ts status >/dev/null 2>&1; then
+  if mise exec -- bun run src/cli.ts status >/dev/null 2>&1; then
     ok "daemon is up and answering"
     note "  backends stay 'cold' until the first tool call"
-    note "  details: bun run src/cli.ts status"
+    note "  details: mise exec -- bun run src/cli.ts status"
   else
-    warn "the daemon did not come up. Run 'bun run src/cli.ts status' to see why."
-    SKIPPED+=("check: bun run src/cli.ts status")
+    warn "the daemon did not come up. Run 'mise exec -- bun run src/cli.ts status' to see why."
+    SKIPPED+=("check: mise exec -- bun run src/cli.ts status")
   fi
 fi
 

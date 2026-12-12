@@ -1,0 +1,23 @@
+# The Bun and Node toolchain this repository builds and tests with (T-655).
+#
+# The build is Bun scripts. This file pins the exact releases, so the checkout
+# decides the version, not the machine. Install them once with `mise install`,
+# then run tools through `mise exec -- bun`; the harness gate reads the check
+# task below and runs it with `mise run check`.
+
+[tools]
+bun = "1.4.5"
+node = "26.13.1"
+
+[tasks.check]
+description = "Install dependencies, type-check, and run the test suite"
+# Bun ignores `process.exitCode = undefined`, and test/daemon-race.test.ts
+# restores the lock-busy exit code that way, so a serial run exits 3 with no
+# failures. A parallel run gives each file its own worker and reports the real
+# test result; a failure still exits 1.
+run = """
+set -eu
+bun install
+bun run typecheck
+bun test --parallel
+"""
