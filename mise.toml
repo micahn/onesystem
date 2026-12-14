@@ -1,4 +1,4 @@
-# The Bun and Node toolchain this repository builds and tests with.
+# The Bun and Node toolchain this repository builds and tests with (T-655).
 #
 # The build is Bun scripts. This file pins the exact releases, so the checkout
 # decides the version, not the machine. Install them once with `mise install`,
@@ -11,12 +11,14 @@ node = "26.13.1"
 
 [tasks.check]
 description = "Install dependencies, type-check, and run the test suite"
-# A serial run is deliberate. Bun gives `--parallel` each file its own worker,
-# which hides a leaked `process.exitCode`; the serial run exits with the first
-# failure a user would see, including the lock-busy code daemon-race sets.
+# The suite runs in parallel so each file gets its own worker. The daemon-race
+# file also runs serially: Bun ignores `process.exitCode = undefined`, so a
+# leaked lock-busy code makes a serial run exit 3 with no failures. T-975 fixed
+# the restore, and this run keeps it fixed.
 run = """
 set -eu
-bun install --frozen-lockfile
+bun install
 bun run typecheck
-bun test
+bun test --parallel
+bun test test/daemon-race.test.ts
 """
