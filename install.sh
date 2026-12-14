@@ -67,8 +67,10 @@ die() {
 }
 
 # Bring a checkout to date: pull what is there, clone when nothing is.
+# A linked worktree keeps `.git` as a file, so test for either form. A `-d`
+# test alone treats a worktree as empty and clones over it.
 bring_up_to_date() {
-  if [[ -d "$1/.git" ]]; then
+  if [[ -e "$1/.git" ]]; then
     step "updating $1"
     git -C "$1" pull --ff-only || warn "could not pull; continuing with what is on disk"
     ok "updated"

@@ -11,13 +11,14 @@ node = "26.13.1"
 
 [tasks.check]
 description = "Install dependencies, type-check, and run the test suite"
-# Bun ignores `process.exitCode = undefined`, and test/daemon-race.test.ts
-# restores the lock-busy exit code that way, so a serial run exits 3 with no
-# failures. A parallel run gives each file its own worker and reports the real
-# test result; a failure still exits 1.
+# The suite runs in parallel so each file gets its own worker. The daemon-race
+# file also runs serially: Bun ignores `process.exitCode = undefined`, so a
+# leaked lock-busy code makes a serial run exit 3 with no failures. T-975 fixed
+# the restore, and this run keeps it fixed.
 run = """
 set -eu
 bun install
 bun run typecheck
 bun test --parallel
+bun test test/daemon-race.test.ts
 """

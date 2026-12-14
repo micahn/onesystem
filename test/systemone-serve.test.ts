@@ -212,6 +212,9 @@ describe("accounting", () => {
     // question per call, two calls.
     expect(d.answered).toBe(2)
     expect(d.byType).toEqual({ choice: 2 })
+    // The backend owns a process once it is warm. A test that leaves it running holds
+    // the check's output pipe until the process ends, which stalls the harness gate.
+    await backend.quiesce()
   })
 
   test("a failed call is counted as an error, not swallowed", async () => {
