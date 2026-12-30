@@ -25,6 +25,52 @@ import { BackendError, type Backend, type BackendState, type BackendStatus, type
 
 const log = logger("systemone-serve")
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** Refuse a malformed payload with a plain message that names the shape the service expects. */
+function validateQuestions(backend: string, questions: unknown): void {
+  if (!isRecord(questions)) {
+    throw new BackendError(
+      backend,
+      `tools/call "questions" must be an object mapping an id to a question with "type" (choice, noul or score) and "criteria"`,
+    )
+  }
+  for (const [id, question] of Object.entries(questions)) {
+    if (!isRecord(question)) {
+      throw new BackendError(
+        backend,
+        `question "${id}" must be an object with "type" (choice, noul or score) and "criteria"`,
+      )
+    }
+    const { type, criteria } = question
+    if (type !== "choice" && type !== "noul" && type !== "score") {
+      throw new BackendError(backend, `question "${id}" must have "type" as one of choice, noul or score`)
+    }
+    if (type === "score") {
+      if (!Array.isArray(criteria)) {
+        throw new BackendError(
+          backend,
+          `question "${id}" of type score needs "criteria" as an ordered array of rubric strings`,
+        )
+      }
+    } else if (type === "choice") {
+      if (!isRecord(criteria)) {
+        throw new BackendError(
+          backend,
+          `question "${id}" of type choice needs "criteria" as an object mapping labels to descriptions`,
+        )
+      }
+    } else if (criteria !== undefined && !isRecord(criteria)) {
+      throw new BackendError(
+        backend,
+        `question "${id}" of type noul takes optional "criteria"; when given it must be an object with "false" and "true" keys`,
+      )
+    }
+  }
+}
+
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>
 export type SpawnLike = typeof spawn
 
@@ -241,13 +287,10 @@ export class SystemOneServeBackend implements Backend {
       )
     }
     const args = (ctx.params as { arguments?: Record<string, unknown> } | undefined)?.arguments
-    if (!args || typeof args.state !== "string" && typeof args.state !== "object") {
-      throw new BackendError(this.name, `tools/call needs a "state" argument`)
+    if (!args || (typeof args.state !== "string" && typeof args.state !== "object") || args.state === null) {
+      throw new BackendError(this.name, `tools/call "state" must be a string or an object`)
     }
-    const questions = args.questions
-    if (!questions || typeof questions !== "object") {
-      throw new BackendError(this.name, `tools/call needs a "questions" argument`)
-    }
+    validateQuestions(this.name, args.questions)
 
     try {
       return await this.#ledger.track(async () => {
