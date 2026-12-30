@@ -192,6 +192,17 @@ export class Supervisor implements BackendPort {
     }
   }
 
+  /**
+   * Stop one backend on demand. A release is not natural idle expiry, so disarm the
+   * once-warm trigger before stopping: with nothing warm left, the next sweep must leave
+   * the daemon up for the next call.
+   */
+  async release(name: string): Promise<void> {
+    const backend = this.get(name)
+    this.#everWarm = false
+    await backend.quiesce()
+  }
+
   /** Stop every locally-owned backend. Used on daemon shutdown. */
   async quiesce(): Promise<void> {
     this.#quiescing = true

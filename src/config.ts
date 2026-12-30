@@ -30,7 +30,8 @@ export interface Config {
    */
   idleShutdownSecs: number
   /**
-   * Seconds between idle checks. Must not exceed idleShutdownSecs.
+   * Seconds between idle checks. Must not exceed idleShutdownSecs or any backend's
+   * idleShutdownSecs override.
    */
   idleSweepSecs: number
   /**
@@ -268,6 +269,17 @@ export function validate(raw: unknown, source: string): Config {
         `(${idleShutdownSecs}); a sweep coarser than the window can reap a backend on the ` +
         `same tick that first observes it warm.`,
     )
+  }
+  for (const [name, backend] of Object.entries(backends)) {
+    const override = backend.idleShutdownSecs
+    if (override === undefined) continue
+    if (idleSweepSecs > override) {
+      throw new Error(
+        `${source}: idleSweepSecs (${idleSweepSecs}) must not exceed ` +
+          `backends.${name}.idleShutdownSecs (${override}); a sweep coarser than the window ` +
+          `can reap a backend on the same tick that first observes it warm.`,
+      )
+    }
   }
 
   return {

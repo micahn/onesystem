@@ -129,6 +129,19 @@ describe("per-backend idleShutdownSecs", () => {
     ).toThrow(/idleShutdownSecs/)
   })
 
+  test("validate rejects a backend override below idleSweepSecs", () => {
+    expect(() =>
+      validate(
+        {
+          idleShutdownSecs: 600,
+          idleSweepSecs: 5,
+          backends: { quick: stdio({ idleShutdownSecs: 2 }) },
+        },
+        "test",
+      ),
+    ).toThrow(/backends\.quick\.idleShutdownSecs/)
+  })
+
   test("the sweep reaps a backend after its own window, not the global one", () => {
     const quick = new FakeBackend({ name: "quick" })
     const plain = new FakeBackend({ name: "plain" })
@@ -209,6 +222,37 @@ describe("releasing one backend", () => {
     expect(health).not.toBeNull()
     expect(health!.backends.find((backend) => backend.name === "b")!.state).toBe("warm")
   })
+
+  test("releasing the only warm backend leaves the daemon up after idle sweeps", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "onesystem-memory-"))
+    dirs.push(dir)
+    const a = new FakeBackend({ name: "a" })
+    a.setState("warm", 0)
+
+    const daemon = await runDaemon(configFor(["a"], { idleSweepSecs: 1 }), {
+      lockFile: join(dir, "daemon.lock"),
+      handleSignals: false,
+      createBackend: () => a,
+    })
+    cleanups.push(() => daemon.close())
+
+    // Let one sweep observe the warm backend, so the once-warm idle trigger is armed.
+    await Bun.sleep(1_200)
+
+    const res = await postJson(`${daemon.url}/release`, { backend: "a" })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(a.quiesceCount).toBe(1)
+    expect(a.describe().state).toBe("cold")
+
+    // Further sweeps see nothing warm. A release is not natural idle expiry.
+    const woundDown = await Promise.race([
+      daemon.finished.then(() => true),
+      Bun.sleep(1_600).then(() => false),
+    ])
+    expect(woundDown).toBe(false)
+    expect(await probeHealth(daemon.url)).not.toBeNull()
+  }, 20_000)
 
   test("POST /release for an unknown backend is a 404 naming what exists", async () => {
     const a = new FakeBackend({ name: "a" })

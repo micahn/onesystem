@@ -53,7 +53,10 @@ const CLOSE_GRACE_MS = 2_000
 export type BackendRoutes = Pick<
   import("./backend/types.ts").BackendPort,
   "names" | "get" | "call" | "snapshot"
->
+> & {
+  /** Stop one backend on demand. The Supervisor provides it so the idle trigger is disarmed. */
+  release?(name: string): Promise<void>
+}
 
 export interface RunningDaemon {
   server: Server
@@ -293,7 +296,9 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
         return
       }
       // Only the named backend is stopped. The daemon and every other backend keep serving.
-      await backends.get(body.backend).quiesce()
+      // Prefer the supervisor's release so an on-demand stop is not mistaken for idle expiry.
+      if (backends.release) await backends.release(body.backend)
+      else await backends.get(body.backend).quiesce()
       res.writeHead(200, { "content-type": "application/json" })
       res.end(JSON.stringify({ released: body.backend }))
       return
