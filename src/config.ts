@@ -77,6 +77,12 @@ function requireNumber(value: unknown, field: string, fallback: number): number 
   return value
 }
 
+/** Validate an override only when present, so absent stays undefined and the global applies. */
+function optionalNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  return requireNumber(value, field, 0)
+}
+
 /**
  * Validate a TCP port. Zero asks the kernel for a free port, useful in tests.
  */
@@ -140,6 +146,10 @@ export function validate(raw: unknown, source: string): Config {
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
         tools: tools as string[],
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else if (transport === "systemone-http") {
@@ -156,6 +166,10 @@ export function validate(raw: unknown, source: string): Config {
         ),
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else if (transport === "systemone-serve") {
@@ -198,6 +212,10 @@ export function validate(raw: unknown, source: string): Config {
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
         tools: entry.tools as string[],
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else {

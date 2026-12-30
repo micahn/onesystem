@@ -133,7 +133,9 @@ export class Supervisor implements BackendPort {
       this.#everWarm = true
 
       if (status.inflight > 0) continue
-      if (status.idleMs < this.config.idleShutdownSecs * 1000) continue
+      const windowSecs =
+        this.config.backends[status.name]?.idleShutdownSecs ?? this.config.idleShutdownSecs
+      if (status.idleMs < windowSecs * 1000) continue
 
       log.info("idle, stopping backend", { name: status.name, idleMs: status.idleMs })
       void backend

@@ -21,7 +21,13 @@ export interface BackendNaming {
   serverName?: string
 }
 
-export interface StdioBackend extends BackendNaming {
+/** Per-backend idle window. Absent falls back to the top-level `idleShutdownSecs`. */
+export interface BackendIdleWindow {
+  /** Stop this backend after this many seconds with no traffic. */
+  idleShutdownSecs?: number
+}
+
+export interface StdioBackend extends BackendNaming, BackendIdleWindow {
   transport: "stdio-mcp"
   /** Executable plus args. First element is the program. */
   command: string[]
@@ -37,7 +43,7 @@ export interface StdioBackend extends BackendNaming {
   tools: string[]
 }
 
-export interface SystemOneBackend extends BackendNaming {
+export interface SystemOneBackend extends BackendNaming, BackendIdleWindow {
   transport: "systemone-http"
   /** Base URL of a running service, without the /v1/systemone path. */
   baseUrl: string
@@ -51,7 +57,7 @@ export interface SystemOneBackend extends BackendNaming {
  * and their own runtime relative to where they were started, so a spawn without it finds
  * nothing. `model` is required because the service selects by name and has no default.
  */
-export interface ServeBackend extends BackendNaming {
+export interface ServeBackend extends BackendNaming, BackendIdleWindow {
   transport: "systemone-serve"
   command: string[]
   cwd?: string
