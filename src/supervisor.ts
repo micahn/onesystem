@@ -133,7 +133,9 @@ export class Supervisor implements BackendPort {
       this.#everWarm = true
 
       if (status.inflight > 0) continue
-      if (status.idleMs < this.config.idleShutdownSecs * 1000) continue
+      const windowSecs =
+        this.config.backends[status.name]?.idleShutdownSecs ?? this.config.idleShutdownSecs
+      if (status.idleMs < windowSecs * 1000) continue
 
       log.info("idle, stopping backend", { name: status.name, idleMs: status.idleMs })
       void backend
@@ -188,6 +190,17 @@ export class Supervisor implements BackendPort {
     } finally {
       deadline.dispose()
     }
+  }
+
+  /**
+   * Stop one backend on demand. A release is not natural idle expiry, so disarm the
+   * once-warm trigger before stopping: with nothing warm left, the next sweep must leave
+   * the daemon up for the next call.
+   */
+  async release(name: string): Promise<void> {
+    const backend = this.get(name)
+    this.#everWarm = false
+    await backend.quiesce()
   }
 
   /** Stop every locally-owned backend. Used on daemon shutdown. */

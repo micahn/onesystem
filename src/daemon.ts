@@ -58,7 +58,8 @@ export async function runDaemon(config: Config, options: DaemonOptions = {}): Pr
     lease = await acquire(lockFile, { port: config.port, backends: backends.names() })
   } catch (err) {
     if (err instanceof LockBusy) {
-      log.error("another daemon is already running", { holder: err.holder })
+      // A sibling daemon won the start race. Exit with the code `start` reads as
+      // "wait for the winner", and stay quiet so the shared daemon.log stays clean.
       process.exitCode = LOCK_BUSY_EXIT
       throw new LockBusy(err.holder)
     }

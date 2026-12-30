@@ -64,8 +64,9 @@ package's CLI to `PATH`, you can use `onesystem <command>` instead.
 
 | Command | Action |
 | --- | --- |
-| `start` | Start the daemon if needed. Safe across concurrent sessions. |
+| `start` | Start the daemon. Exits 0 when a daemon already serves this config, so concurrent starts all succeed. |
 | `status` | Show status as JSON without loading a model. |
+| `release <backend>` | Unload one backend without stopping the daemon or the other backends. |
 | `stop` | Stop the daemon and its local backends. |
 | `serve` | Run the daemon in the foreground. |
 | `runtimes` | List installed runtimes. |
@@ -145,8 +146,11 @@ OpenCode sessions -> plugin -> shared HTTP daemon -> local MCP process -> GPU
   not block.
 - Startup and status checks load no model. The first backend request starts the process.
 - An atomic file lock and the listening port prevent duplicate daemons.
-- After 600 seconds idle, local backends stop. Once all are cold, a previously used
-  daemon exits. The plugin starts it again before the next tool call.
+- After 600 seconds idle, local backends stop. A backend's own `idleShutdownSecs`
+  overrides that window. Once all are cold, a previously used daemon exits. The
+  plugin starts it again before the next tool call.
+- `onesystem release <backend>` or `POST /release` with `{"backend":"<name>"}` unloads
+  one backend without stopping the daemon or the other backends.
 - Closing one session leaves the shared daemon running for the others.
 
 Other clients can use MCP Streamable HTTP at `/mcp/<backend>`. The two endpoints name
@@ -172,7 +176,7 @@ Most of it is editable from inside OpenCode with the `/onesystem` menu.
 | --- | --- | --- |
 | `host` | `127.0.0.1` | Loopback only; the service has no authentication. |
 | `port` | `7331` | HTTP port. |
-| `idleShutdownSecs` | `600` | Stop an idle local backend after this many seconds. |
+| `idleShutdownSecs` | `600` | Stop an idle local backend after this many seconds. A backend's own `idleShutdownSecs` overrides it. |
 | `idleSweepSecs` | `5` | Seconds between idle checks. Must not exceed the idle window. |
 | `requestTimeoutSecs` | `180` | Ceiling on one forwarded call, cold start included. A backend's `startupTimeoutSecs` above it is refused at load. |
 | `backends` | `{}` | Backend definitions. |
@@ -192,6 +196,9 @@ Most of it is editable from inside OpenCode with the `/onesystem` menu.
 Each `stdio-mcp` backend must declare `tools` without its `toolPrefix`. The daemon
 serves this list without starting the model. Update it when a backend adds or renames
 tools. MCP `tools/list` returns the backend's actual schemas but starts the process.
+
+Each backend may set `idleShutdownSecs` to override the global idle window. Without the
+override, the top-level value applies.
 
 ### GPU memory
 

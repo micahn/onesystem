@@ -12,7 +12,7 @@ import { loadConfig, probeConfig, type Config } from "./config.ts"
 import { configDir, configPath, daemonUrl, lockPath, stateDir } from "./paths.ts"
 import { registrations } from "./naming.ts"
 import type { DaemonStatus } from "./health.ts"
-import { inspect, pidAlive } from "./lock.ts"
+import { inspect, pidAlive, LockBusy } from "./lock.ts"
 import { runDaemon, probe, LOCK_BUSY_EXIT } from "./daemon.ts"
 import { describeError } from "./async.ts"
 import { pluginAutoloadFiles, repairConfig, switchToBackend, writeBackend } from "./config-edit.ts"
@@ -34,7 +34,7 @@ import { run } from "./subprocess.ts"
 
 const log = logger("cli")
 
-const USAGE = `usage: onesystem <serve|start|stop|status|config-path|install|uninstall|use|runtimes|register-plugin|doctor>`
+const USAGE = `usage: onesystem <serve|start|stop|status|release|config-path|install|uninstall|use|runtimes|register-plugin|doctor>`
 
 function parseArgs(argv: string[]): { command: string } {
   return { command: argv[0] ?? "status" }
@@ -104,6 +104,34 @@ async function cmdStart(config: Config): Promise<number> {
 
   log.error("daemon did not become healthy in time", { url })
   return 1
+}
+
+async function cmdRelease(config: Config, args: string[]): Promise<number> {
+  const [name] = args
+  if (!name) {
+    process.stderr.write("usage: onesystem release <backend>\n")
+    return 2
+  }
+  const url = daemonUrl(config.host, config.port)
+  let res: Response
+  try {
+    res = await fetch(`${url}/release`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ backend: name }),
+    })
+  } catch (err) {
+    process.stderr.write(`no daemon at ${url}: ${describeError(err)}\n`)
+    return 1
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { message?: string } | null
+    process.stderr.write(`${body?.message ?? `release failed with status ${res.status}`}\n`)
+    return 1
+  }
+  await res.text()
+  process.stdout.write(`released ${name}\n`)
+  return 0
 }
 
 async function cmdStop(): Promise<number> {
@@ -499,6 +527,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       return 0
     case "start":
       return cmdStart(config)
+    case "release":
+      return cmdRelease(config, argv.slice(1))
     case "status":
       return cmdStatus(config, path)
     default:
@@ -513,6 +543,8 @@ if (import.meta.main) {
       if (code !== 0) process.exit(code)
     },
     (err) => {
+      // A serve child that lost the lock exits silently; `start` waits for the winner.
+      if (err instanceof LockBusy) process.exit(LOCK_BUSY_EXIT)
       process.stderr.write(`onesystem: ${describeError(err)}\n`)
       // Preserve LOCK_BUSY_EXIT so start can wait for the winning daemon.
       process.exit(process.exitCode ?? 1)

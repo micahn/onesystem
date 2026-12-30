@@ -30,7 +30,8 @@ export interface Config {
    */
   idleShutdownSecs: number
   /**
-   * Seconds between idle checks. Must not exceed idleShutdownSecs.
+   * Seconds between idle checks. Must not exceed idleShutdownSecs or any backend's
+   * idleShutdownSecs override.
    */
   idleSweepSecs: number
   /**
@@ -75,6 +76,12 @@ function requireNumber(value: unknown, field: string, fallback: number): number 
     throw new Error(`${field} must be a positive number, got ${JSON.stringify(value)}`)
   }
   return value
+}
+
+/** Validate an override only when present, so absent stays undefined and the global applies. */
+function optionalNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  return requireNumber(value, field, 0)
 }
 
 /**
@@ -140,6 +147,10 @@ export function validate(raw: unknown, source: string): Config {
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
         tools: tools as string[],
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else if (transport === "systemone-http") {
@@ -156,6 +167,10 @@ export function validate(raw: unknown, source: string): Config {
         ),
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else if (transport === "systemone-serve") {
@@ -198,6 +213,10 @@ export function validate(raw: unknown, source: string): Config {
         toolPrefix: entry.toolPrefix as string | undefined,
         serverName: entry.serverName as string | undefined,
         tools: entry.tools as string[],
+        idleShutdownSecs: optionalNumber(
+          entry.idleShutdownSecs,
+          `${source}: backends.${name}.idleShutdownSecs`,
+        ),
         enabled: entry.enabled !== false,
       }
     } else {
@@ -250,6 +269,17 @@ export function validate(raw: unknown, source: string): Config {
         `(${idleShutdownSecs}); a sweep coarser than the window can reap a backend on the ` +
         `same tick that first observes it warm.`,
     )
+  }
+  for (const [name, backend] of Object.entries(backends)) {
+    const override = backend.idleShutdownSecs
+    if (override === undefined) continue
+    if (idleSweepSecs > override) {
+      throw new Error(
+        `${source}: idleSweepSecs (${idleSweepSecs}) must not exceed ` +
+          `backends.${name}.idleShutdownSecs (${override}); a sweep coarser than the window ` +
+          `can reap a backend on the same tick that first observes it warm.`,
+      )
+    }
   }
 
   return {

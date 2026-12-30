@@ -3,6 +3,7 @@
  *   GET /health           status without loading models
  *   GET /catalog          declared tools without starting backends
  *   POST /call            native plugin tool calls
+ *   POST /release         stop one named local backend, leaving the daemon up
  *   POST /mcp/:backend    MCP JSON-RPC for other clients
  *   GET /mcp/:backend     MCP SSE notifications
  *   DELETE /mcp/:backend  end an MCP session
@@ -52,7 +53,10 @@ const CLOSE_GRACE_MS = 2_000
 export type BackendRoutes = Pick<
   import("./backend/types.ts").BackendPort,
   "names" | "get" | "call" | "snapshot"
->
+> & {
+  /** Stop one backend on demand. The Supervisor provides it so the idle trigger is disarmed. */
+  release?(name: string): Promise<void>
+}
 
 export interface RunningDaemon {
   server: Server
@@ -276,6 +280,30 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
       return
     }
 
+    if (url.pathname === "/release" && req.method === "POST") {
+      const body = (await readJsonBody(req)) as { backend?: unknown }
+      if (typeof body?.backend !== "string" || body.backend.length === 0) {
+        throw Object.assign(new Error("expected { backend }"), { status: 400 })
+      }
+      if (!backends.names().includes(body.backend)) {
+        res.writeHead(404, { "content-type": "application/json" })
+        res.end(
+          JSON.stringify({
+            error: "unknown_backend",
+            message: `no backend named ${body.backend}; configured: ${backends.names().join(", ") || "none"}`,
+          }),
+        )
+        return
+      }
+      // Only the named backend is stopped. The daemon and every other backend keep serving.
+      // Prefer the supervisor's release so an on-demand stop is not mistaken for idle expiry.
+      if (backends.release) await backends.release(body.backend)
+      else await backends.get(body.backend).quiesce()
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ released: body.backend }))
+      return
+    }
+
     const match = url.pathname.match(/^\/mcp\/([A-Za-z0-9_-]+)$/)
     if (match) {
       const backendName = match[1]!
@@ -304,7 +332,7 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
     res.end(
       JSON.stringify({
         error: "not_found",
-        message: "GET /health, GET /catalog, POST /call, or POST /mcp/:backend",
+        message: "GET /health, GET /catalog, POST /call, POST /release, or POST /mcp/:backend",
         backends: backends.names(),
       }),
     )
