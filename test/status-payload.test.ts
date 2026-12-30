@@ -9,6 +9,7 @@ import { registrations } from "../src/naming.ts"
 import { healthReport } from "../src/health.ts"
 import { daemonUrl } from "../src/paths.ts"
 import type { DaemonStatus } from "../src/health.ts"
+import { FakeBackend } from "./fixtures/fake-backend.ts"
 
 /**
  * Build a status exactly the way `cmdStatus` does.
@@ -80,6 +81,32 @@ describe("the status payload", () => {
       "status",
       "uptimeMs",
     ])
+  })
+
+  test("a backend entry in the report carries the per-call usage counters", () => {
+    const fake = new FakeBackend({ name: "laya" })
+    const report = healthReport({ idleShutdownSecs: 600, backends: [fake.describe()] })
+    expect(Object.keys(report.backends[0]!).sort()).toEqual([
+      "answered",
+      "bySurface",
+      "byTool",
+      "byType",
+      "calls",
+      "errors",
+      "idleMs",
+      "inBytes",
+      "inflight",
+      "lastMs",
+      "local",
+      "meanMs",
+      "name",
+      "outBytes",
+      "state",
+      "transport",
+    ])
+    // Empty counters must serialise as objects, not vanish as undefined on the wire.
+    const wire = JSON.parse(JSON.stringify(report)) as { backends: Record<string, unknown>[] }
+    expect(wire.backends[0]).toMatchObject({ byTool: {}, bySurface: {} })
   })
 
   test("it serialises to JSON with the same top-level keys, because that is what is read", () => {

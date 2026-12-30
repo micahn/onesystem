@@ -2,15 +2,132 @@
  * Usage totals and timing must include failures instead of making them look like speedups.
  */
 
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { byteSize, countAnswers, emptyUsage, finish, record } from "../src/backend/usage.ts"
 import { FakeBackend } from "./fixtures/fake-backend.ts"
 import { healthReport } from "../src/health.ts"
+import { serve, type RunningDaemon } from "../src/http.ts"
+import { Supervisor } from "../src/supervisor.ts"
+import { validate } from "../src/config.ts"
+
+const running: RunningDaemon[] = []
+let restoreStderr: (() => void) | null = null
+
+afterEach(async () => {
+  restoreStderr?.()
+  restoreStderr = null
+  while (running.length) await running.pop()!.close().catch(() => {})
+})
+
+/** Capture daemon stderr, which is what `daemon.log` is written from. */
+function captureLog(): string[] {
+  restoreStderr?.()
+  const lines: string[] = []
+  const original = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((s: any) => (lines.push(String(s)), true)) as typeof process.stderr.write
+  restoreStderr = () => {
+    process.stderr.write = original
+  }
+  return lines
+}
+
+async function startDaemon(fake: FakeBackend): Promise<{ url: string; supervisor: Supervisor }> {
+  const config = validate(
+    {
+      port: 0,
+      idleShutdownSecs: 300,
+      idleSweepSecs: 5,
+      requestTimeoutSecs: 2,
+      backends: {
+        laya: {
+          transport: "stdio-mcp",
+          command: ["/bin/true"],
+          startupTimeoutSecs: 1,
+          tools: ["predict"],
+          toolPrefix: "laya_",
+        },
+      },
+    },
+    "test",
+  )
+  const supervisor = new Supervisor(config, { createBackend: () => fake })
+  const daemon = await serve(config, supervisor)
+  running.push(daemon)
+  return { url: daemon.url, supervisor }
+}
+
+function postJson(url: string, body: unknown): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+
+/** Drive a full MCP handshake, so the MCP surface is exercised for real. */
+async function mcpSession(url: string, backend: string) {
+  const init = await fetch(`${url}/mcp/${backend}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+    }),
+  })
+  const id = init.headers.get("mcp-session-id")
+  expect(id).toBeTruthy()
+  await init.text()
+  return {
+    call: (method: string, params: unknown = {}) =>
+      fetch(`${url}/mcp/${backend}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": id!,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+      }).then((r) => r.text()),
+  }
+}
+
+/**
+ * Keep the per-call lines: each carries a JSON tail with `backend` and `tool`.
+ * Other log lines (listening, cold start, session) do not.
+ */
+function callLines(text: string): { raw: string; fields: Record<string, unknown> }[] {
+  const found: { raw: string; fields: Record<string, unknown> }[] = []
+  for (const raw of text.split("\n")) {
+    const match = raw.match(/\{.*\}$/)
+    if (!match) continue
+    let fields: Record<string, unknown>
+    try {
+      fields = JSON.parse(match[0]) as Record<string, unknown>
+    } catch {
+      continue
+    }
+    if (typeof fields.backend === "string" && typeof fields.tool === "string") found.push({ raw, fields })
+  }
+  return found
+}
 
 describe("usage", () => {
   test("starts empty, with no latency to report rather than a zero one", () => {
     const u = emptyUsage()
-    expect(u).toEqual({ calls: 0, errors: 0, lastMs: null, meanMs: null, inBytes: 0, outBytes: 0, answered: 0, byType: {} })
+    expect(u as unknown as Record<string, unknown>).toEqual({
+      calls: 0,
+      errors: 0,
+      lastMs: null,
+      meanMs: null,
+      inBytes: 0,
+      outBytes: 0,
+      answered: 0,
+      byType: {},
+      byTool: {},
+      bySurface: {},
+    })
     // Zero would be a claim that a call took no time. Null is "we do not know yet", which
     // is the truth before the first call.
   })
@@ -188,5 +305,174 @@ describe("volume", () => {
     circular.self = circular
     expect(byteSize(circular)).toBe(0)
     expect(() => finish(u, 1, false, circular)).not.toThrow()
+  })
+})
+
+describe("the per-call record", () => {
+  test("a POST /call writes one info line with backend, tool, outcome, duration and surface", async () => {
+    const lines = captureLog()
+    const fake = new FakeBackend({ name: "laya", toolPrefix: "laya_", tools: [{ name: "predict" }] })
+    const { url } = await startDaemon(fake)
+
+    const res = await postJson(`${url}/call`, {
+      backend: "laya",
+      tool: "predict",
+      arguments: { state: { topic: "t" }, questions: { q: { type: "choice" } } },
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+
+    const records = callLines(lines.join(""))
+    expect(records).toHaveLength(1)
+    const { raw, fields } = records[0]!
+    // The issue's complaint: info level showed cold starts and idle shutdowns, not calls.
+    expect(raw).toContain("] info ")
+    // `backend` names the model, so `tool` is the bare name without its toolPrefix.
+    expect(fields).toMatchObject({ backend: "laya", tool: "predict", outcome: "ok", surface: "call" })
+    expect(typeof fields.durationMs).toBe("number")
+    expect(fields.durationMs as number).toBeGreaterThanOrEqual(0)
+  })
+
+  test("the recorded duration is the call's own elapsed time", async () => {
+    const lines = captureLog()
+    const fake = new FakeBackend({ name: "laya", toolPrefix: "laya_", tools: [{ name: "predict" }] })
+    const original = fake.call.bind(fake)
+    fake.call = async (ctx) => {
+      await Bun.sleep(40)
+      return original(ctx)
+    }
+    const { url } = await startDaemon(fake)
+
+    const res = await postJson(`${url}/call`, { backend: "laya", tool: "predict", arguments: {} })
+    await res.text()
+
+    const [record] = callLines(lines.join(""))
+    expect(record).toBeDefined()
+    // A constant zero would not measure the wait the caller actually paid.
+    expect(record!.fields.durationMs as number).toBeGreaterThanOrEqual(30)
+  })
+
+  test("the mcp surface is recorded separately, with the bare tool name", async () => {
+    const lines = captureLog()
+    const fake = new FakeBackend({ name: "laya", toolPrefix: "laya_", tools: [{ name: "predict" }] })
+    const { url } = await startDaemon(fake)
+
+    const session = await mcpSession(url, "laya")
+    await session.call("tools/call", { name: "laya_predict", arguments: {} })
+
+    const records = callLines(lines.join(""))
+    expect(records).toHaveLength(1)
+    expect(records[0]!.fields).toMatchObject({
+      backend: "laya",
+      tool: "predict",
+      outcome: "ok",
+      surface: "mcp",
+    })
+    expect(typeof records[0]!.fields.durationMs).toBe("number")
+  })
+
+  test("a failed call records outcome error", async () => {
+    const lines = captureLog()
+    const fake = new FakeBackend({
+      name: "laya",
+      toolPrefix: "laya_",
+      tools: [{ name: "predict" }],
+      fail: new Error("backend exploded"),
+    })
+    const { url } = await startDaemon(fake)
+
+    const res = await postJson(`${url}/call`, { backend: "laya", tool: "predict", arguments: {} })
+    expect(res.status).toBe(500)
+    await res.text()
+
+    const records = callLines(lines.join(""))
+    expect(records).toHaveLength(1)
+    expect(records[0]!.fields).toMatchObject({
+      backend: "laya",
+      tool: "predict",
+      outcome: "error",
+      surface: "call",
+    })
+  })
+
+  test("the call line carries no request payload, result payload, or secret", async () => {
+    const lines = captureLog()
+    const secret = "sk-test-SECRET-0123456789"
+    const long = "A".repeat(20_000)
+    const fake = new FakeBackend({
+      name: "laya",
+      toolPrefix: "laya_",
+      tools: [{ name: "predict" }],
+      result: { answers: { q: { type: "choice", choice: `RESULT-${secret}` } } },
+    })
+    const { url } = await startDaemon(fake)
+
+    const res = await postJson(`${url}/call`, {
+      backend: "laya",
+      tool: "predict",
+      arguments: { apiKey: secret, state: { notes: long }, questions: { q: { type: "choice" } } },
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+
+    const text = lines.join("")
+    expect(callLines(text)).toHaveLength(1)
+    expect(text).not.toContain(secret)
+    expect(text).not.toContain(long)
+    expect(text).not.toContain("RESULT-")
+  })
+
+  test("the call line bounds a long tool name instead of logging it whole", async () => {
+    const lines = captureLog()
+    const fake = new FakeBackend({ name: "laya", toolPrefix: "laya_", tools: [{ name: "predict" }] })
+    const { url } = await startDaemon(fake)
+
+    await postJson(`${url}/call`, { backend: "laya", tool: "x".repeat(10_000), arguments: {} }).then((r) =>
+      r.text(),
+    )
+
+    const records = callLines(lines.join(""))
+    expect(records).toHaveLength(1)
+    // A caller-controlled name must not make the log line unbounded.
+    expect(records[0]!.raw.length).toBeLessThan(600)
+  })
+})
+
+describe("per-call usage counters", () => {
+  test("health counts completed calls by tool and by surface", async () => {
+    const fake = new FakeBackend({ name: "laya", toolPrefix: "laya_", tools: [{ name: "predict" }] })
+    const { url, supervisor } = await startDaemon(fake)
+    await postJson(`${url}/call`, { backend: "laya", tool: "predict", arguments: {} }).then((r) => r.text())
+    const session = await mcpSession(url, "laya")
+    await session.call("tools/call", { name: "laya_predict", arguments: {} })
+
+    const report = healthReport({ idleShutdownSecs: 300, backends: supervisor.snapshot().backends })
+    const body = JSON.parse(JSON.stringify(report)) as {
+      backends: { name: string; byTool?: Record<string, number>; bySurface?: Record<string, number> }[]
+    }
+    const status = body.backends.find((b) => b.name === "laya")!
+    expect(status.byTool).toEqual({ predict: 2 })
+    expect(status.bySurface).toEqual({ call: 1, mcp: 1 })
+  })
+
+  test("a failed call still counts under its tool and surface", async () => {
+    const fake = new FakeBackend({
+      name: "laya",
+      toolPrefix: "laya_",
+      tools: [{ name: "predict" }],
+      fail: new Error("backend exploded"),
+    })
+    const { url, supervisor } = await startDaemon(fake)
+    const res = await postJson(`${url}/call`, { backend: "laya", tool: "predict", arguments: {} })
+    expect(res.status).toBe(500)
+    await res.text()
+
+    const report = healthReport({ idleShutdownSecs: 300, backends: supervisor.snapshot().backends })
+    const body = JSON.parse(JSON.stringify(report)) as {
+      backends: { name: string; byTool?: Record<string, number>; bySurface?: Record<string, number> }[]
+    }
+    const status = body.backends.find((b) => b.name === "laya")!
+    expect(status.byTool).toEqual({ predict: 1 })
+    expect(status.bySurface).toEqual({ call: 1 })
   })
 })

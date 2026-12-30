@@ -75,7 +75,7 @@ export class FakeBackend implements Backend {
     this.#usage.inBytes += byteSize(ctx.params)
     try {
       if (ctx.method === "tools/list") {
-        finish(this.#usage, Date.now() - started, false, { tools: this.#tools })
+        finish(this.#usage, Date.now() - started, false, { tools: this.#tools }, undefined, ctx.surface)
         return { tools: this.#tools }
       }
       if (this.#fail) throw this.#fail
@@ -84,10 +84,10 @@ export class FakeBackend implements Backend {
       const result = this.#result === undefined
         ? { answers: { q: { type: "choice", choice: "a" } } }
         : this.#result
-      finish(this.#usage, Date.now() - started, false, result)
+      finish(this.#usage, Date.now() - started, false, result, ctx.tool, ctx.surface)
       return result
     } catch (err) {
-      finish(this.#usage, Date.now() - started, true)
+      finish(this.#usage, Date.now() - started, true, undefined, ctx.tool, ctx.surface)
       throw err
     } finally {
       this.busy = false

@@ -261,7 +261,7 @@ export class SystemOneServeBackend implements Backend {
           structuredContent: body,
           isError: false,
         }
-      }, ctx.params)
+      }, ctx.params, ctx.tool, ctx.surface)
     } catch (err) {
       if (ctx.signal?.aborted) {
         throw new BackendError(this.name, `${ctx.method} was cancelled: ${describeError(err)}`, err)

@@ -14,16 +14,33 @@ afterEach(() => {
   else process.env.ONESYSTEM_LOG_LEVEL = previousLevel
 })
 
+/** ISO 8601 UTC with milliseconds: the timestamp every daemon log line opens with. */
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+/** Drop the leading timestamp so the rest of a line can be compared exactly. */
+function rest(line: string): string {
+  return line.replace(/^\S+ /, "")
+}
+
 describe("log lines", () => {
+  test("a line opens with an ISO 8601 timestamp so daemon.log can be placed in time", () => {
+    const line = formatLine("http", "info", "listening", { port: 7331 })
+    const stamp = line.split(" ")[0]!
+    expect(stamp).toMatch(TIMESTAMP)
+    // A timestamp-shaped string is not enough: it must parse to the same instant.
+    expect(new Date(stamp).toISOString()).toBe(stamp)
+    expect(rest(line)).toBe('[onesystem:http] info listening {"port":7331}\n')
+  })
+
   test("a line is greppable by scope and level", () => {
-    expect(formatLine("http", "info", "listening", { port: 7331 })).toBe(
+    expect(rest(formatLine("http", "info", "listening", { port: 7331 }))).toBe(
       '[onesystem:http] info listening {"port":7331}\n',
     )
   })
 
   test("extra is omitted entirely when empty, not printed as {}", () => {
-    expect(formatLine("x", "warn", "careful")).toBe("[onesystem:x] warn careful\n")
-    expect(formatLine("x", "warn", "careful", {})).toBe("[onesystem:x] warn careful\n")
+    expect(rest(formatLine("x", "warn", "careful"))).toBe("[onesystem:x] warn careful\n")
+    expect(rest(formatLine("x", "warn", "careful", {}))).toBe("[onesystem:x] warn careful\n")
   })
 
   test("the level threshold is honoured", () => {
@@ -33,7 +50,9 @@ describe("log lines", () => {
     log.info("hidden")
     log.warn("shown")
     log.error("shown")
-    expect(lines).toEqual(['[onesystem:test] warn shown\n', '[onesystem:test] error shown\n'])
+    expect(lines.map(rest)).toEqual(['[onesystem:test] warn shown\n', '[onesystem:test] error shown\n'])
+    // Every emitted line carries its own timestamp, not only formatLine's direct callers.
+    for (const line of lines) expect(line.split(" ")[0]).toMatch(TIMESTAMP)
   })
 
   test("an unknown level name falls back to info rather than silencing everything", () => {
@@ -47,7 +66,7 @@ describe("log lines", () => {
   test("a child scope nests rather than replacing", () => {
     const { log, lines } = capturingLogger("http")
     log.child("session").info("opened")
-    expect(lines).toEqual(['[onesystem:http:session] info opened\n'])
+    expect(lines.map(rest)).toEqual(['[onesystem:http:session] info opened\n'])
   })
 
   test("the sink is a parameter, so this module is testable at all", () => {
@@ -55,7 +74,7 @@ describe("log lines", () => {
     // monkey-patching process.stderr.write.
     const seen: string[] = []
     logger("t", (line) => void seen.push(line)).info("captured")
-    expect(seen).toEqual(['[onesystem:t] info captured\n'])
+    expect(seen.map(rest)).toEqual(['[onesystem:t] info captured\n'])
   })
 })
 

@@ -21,6 +21,10 @@ export interface CallContext {
    * own defaults, such as the MCP SDK's 60 seconds, do not shorten the budget.
    */
   timeoutMs?: number
+  /** Bare tool name, stripped of the product prefix and bounded, when this is a tool call. */
+  tool?: string
+  /** Which HTTP surface forwarded the call: "call" or "mcp". */
+  surface?: string
 }
 
 /**
@@ -57,6 +61,10 @@ export interface BackendStatus {
   answered: number
   /** Answered questions by type, e.g. `{ choice: 12, noul: 3 }`. */
   byType: Record<string, number>
+  /** Completed calls by bare tool name, e.g. `{ predict: 12 }`. */
+  byTool: Record<string, number>
+  /** Completed calls by calling surface, e.g. `{ call: 8, mcp: 4 }`. */
+  bySurface: Record<string, number>
 }
 
 export interface Backend {
@@ -108,7 +116,13 @@ export interface BackendPort {
    * Forward one MCP request. The only path in the daemon that may cause a model to load,
    * and where the request timeout is applied and enforced.
    */
-  call(name: string, method: string, params: Record<string, unknown> | undefined, signal?: AbortSignal): Promise<unknown>
+  call(
+    name: string,
+    method: string,
+    params: Record<string, unknown> | undefined,
+    signal?: AbortSignal,
+    surface?: string,
+  ): Promise<unknown>
   /** Status for every backend. Loads nothing. */
   snapshot(): { backends: BackendStatus[] }
   /** True while at least one locally-owned backend holds a process. */
