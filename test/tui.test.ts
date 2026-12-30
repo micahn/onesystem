@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { cardRows, daemonView, formatUsage, statusLine, statusReport } from "../src/plugin/tui.ts"
 import { pluginLog } from "../src/plugin/discover.ts"
 import { healthReport } from "../src/health.ts"
+import { emptyUsage } from "../src/backend/usage.ts"
 import type { BackendStatus } from "../src/backend/types.ts"
 
 function backend(over: Partial<BackendStatus> = {}): BackendStatus {
@@ -18,14 +19,7 @@ function backend(over: Partial<BackendStatus> = {}): BackendStatus {
     inflight: 0,
     idleMs: 0,
     local: true,
-    calls: 0,
-    errors: 0,
-    lastMs: null,
-    meanMs: null,
-    inBytes: 0,
-    outBytes: 0,
-    answered: 0,
-    byType: {},
+    ...emptyUsage(),
     ...over,
   }
 }
@@ -341,7 +335,9 @@ describe("plugin logging", () => {
 
   test("on when ONESYSTEM_PLUGIN_LOG asks for it", () => {
     for (const env of ["1", "true", "yes", "on", "ON"]) {
-      expect(`${env}: ${capture(env)}`).toBe(`${env}: [onesystem:plugin] info hello\n`)
+      expect(capture(env)).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z \[onesystem:plugin\] info hello\n$/,
+      )
     }
   })
 
