@@ -103,11 +103,12 @@ getting it wrong at either layer produces a null that reads like a model failure
 ## Predict quickstart
 
 Call `tools.predict` with `{ state, questions }`. Each question has a `type` (`choice`,
-`noul` or `score`), optional `instructions`, and `criteria`:
+`noul` or `score`) and optional `instructions`. `criteria` is required for `choice` and
+`score`, and optional for `noul`:
 
-- `choice`: `criteria` is `{ label: description }`.
-- `noul`: `criteria` is `{ "false": ..., "true": ... }`.
-- `score`: `criteria` is an ordered array of rubric strings.
+- `choice`: `criteria` is an object `{ label: description }` (required).
+- `noul`: `criteria` is optional. When given, it is an object `{ "false": ..., "true": ... }`; omit it to let the model frame the outcomes.
+- `score`: `criteria` is an ordered array of rubric strings (required).
 
 The result is a JSON string, so parse it with `JSON.parse` before reading `.answers`:
 

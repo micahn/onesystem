@@ -55,10 +55,17 @@ function validateQuestions(backend: string, questions: unknown): void {
           `question "${id}" of type score needs "criteria" as an ordered array of rubric strings`,
         )
       }
-    } else if (!isRecord(criteria)) {
+    } else if (type === "choice") {
+      if (!isRecord(criteria)) {
+        throw new BackendError(
+          backend,
+          `question "${id}" of type choice needs "criteria" as an object mapping labels to descriptions`,
+        )
+      }
+    } else if (criteria !== undefined && !isRecord(criteria)) {
       throw new BackendError(
         backend,
-        `question "${id}" of type ${type} needs "criteria" as an object mapping labels to descriptions`,
+        `question "${id}" of type noul takes optional "criteria"; when given it must be an object with "false" and "true" keys`,
       )
     }
   }

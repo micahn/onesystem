@@ -105,18 +105,18 @@ export interface ModelSpec {
  */
 const QUESTION_SCHEMA = {
   type: "object",
-  required: ["type", "criteria"],
+  required: ["type"],
   properties: {
     type: {
       type: "string",
       enum: ["choice", "noul", "score"],
       description:
-        "choice takes criteria as a {label: description} object; noul takes criteria as a {false, true} object; score takes criteria as an ordered array of rubric strings.",
+        "choice requires criteria as a {label: description} object; noul takes an optional {false, true} object; score takes criteria as an ordered array of rubric strings.",
     },
     instructions: { type: "string" },
     criteria: {
       description:
-        "choice and noul take an object; score takes an ordered array of rubric strings.",
+        "choice requires an object; noul takes an optional object with false and true keys; score takes an ordered array of rubric strings.",
       oneOf: [
         {
           type: "object",
@@ -150,9 +150,9 @@ function predictSchema(state: unknown): ToolSchema {
 /** The catalog description for `predict`, shared by every model that publishes it. */
 export const PREDICT_DESCRIPTION =
   `Answer typed questions about one state. The result is a JSON string; parse it with JSON.parse and read answers. ` +
-  `Each question has a type, optional instructions, and criteria. ` +
+  `Each question has a type, optional instructions, and criteria; choice and score require criteria and noul may omit it. ` +
   `type choice takes criteria as an object mapping each label to a description. ` +
-  `type noul takes criteria as an object with "false" and "true" keys. ` +
+  `type noul takes optional criteria as an object with "false" and "true" keys; omit criteria to let the model frame the outcomes. ` +
   `type score takes criteria as an ordered array of rubric strings. ` +
   `Example: {"state": {"situation": "..."}, "questions": {"cause": {"type": "choice", "instructions": "What is the cause?", "criteria": {"pool": "The pool is saturated.", "upstream": "The upstream service is degraded."}}}}. ` +
   `See inputSchema for the state type this backend accepts.`

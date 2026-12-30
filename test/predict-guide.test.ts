@@ -47,4 +47,22 @@ describe("predict quickstart guide", () => {
     )
     expect(useful).toBeDefined()
   })
+
+  test("the quickstart says noul criteria is optional", () => {
+    const docs = [join(root, "README.md"), ...markdownFiles(join(root, "wiki"))]
+    const useful = docs
+      .map((file) => ({ file, section: quickstartSection(file) }))
+      .filter((entry): entry is { file: string; section: string } => entry.section !== null)
+      .find(
+        ({ section }) =>
+          /predict/i.test(section) &&
+          /state/i.test(section) &&
+          /questions/i.test(section) &&
+          /criteria/i.test(section) &&
+          /JSON\.parse|JSON string/i.test(section),
+      )
+    expect(useful).toBeDefined()
+    expect(useful!.section).toMatch(/noul/i)
+    expect(useful!.section).toMatch(/optional|omit/i)
+  })
 })

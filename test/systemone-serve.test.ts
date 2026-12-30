@@ -79,14 +79,11 @@ describe("readiness", () => {
     // The service selects by name and has no default, so this is the entire shape change.
     const { fetch, seen } = fakeService()
     const backend = new SystemOneServeBackend("r", spec({ command: longRunning, model: "rizzo-flow-4b-q8_0" }), { fetch })
-    await call(backend, {
-      state: "the state",
-      questions: { q: { type: "noul", criteria: { false: "No", true: "Yes" } } },
-    })
+    await call(backend, { state: "the state", questions: { q: { type: "noul" } } })
     expect(seen[0]!.body).toEqual({
       model: "rizzo-flow-4b-q8_0",
       state: "the state",
-      questions: { q: { type: "noul", criteria: { false: "No", true: "Yes" } } },
+      questions: { q: { type: "noul" } },
     })
     await backend.quiesce()
   })

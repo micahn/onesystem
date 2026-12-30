@@ -339,6 +339,15 @@ describe("predict catalog guide", () => {
     }
   })
 
+  test("the description says noul criteria is optional", async () => {
+    const url = await catalogModels()
+    for (const model of models) {
+      const { description } = await predictOf(url, model)
+      const clauses = description.split(/[.;\n]+/)
+      expect(clauses.some((c) => /noul/i.test(c) && /optional|omit/i.test(c))).toBe(true)
+    }
+  })
+
   test("the description shows one compact example call", async () => {
     const url = await catalogModels()
     for (const model of models) {
@@ -367,7 +376,8 @@ describe("predict catalog guide", () => {
       expect(questions?.type).toBe("object")
       const question = questions?.additionalProperties
       expect(question?.type).toBe("object")
-      expect(question?.required).toEqual(expect.arrayContaining(["type", "criteria"]))
+      expect(question?.required).toEqual(expect.arrayContaining(["type"]))
+      expect(question?.required ?? []).not.toContain("criteria")
       const shape = JSON.stringify(question ?? null)
       for (const type of ["choice", "noul", "score"]) expect(shape).toMatch(new RegExp(type, "i"))
       expect(shape).toMatch(/object/i)
