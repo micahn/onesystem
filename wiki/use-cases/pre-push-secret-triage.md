@@ -81,8 +81,8 @@ it.
 
 The reason is not that the model is weak. It is that `.env.example` genuinely *does* contain
 credential-shaped text, and the difference between that and a working credential is not
-recoverable from the bytes of the file. A `.env.example` with `SECRET_KEY=change-me` and a
-`.env` with a real key are near-identical to anything reading them.
+recoverable from the bytes of the file. A `.env.example` whose `SECRET_KEY` is a placeholder
+and a `.env` with a real key are near-identical to anything reading them.
 
 ## So what this is for
 
@@ -105,15 +105,42 @@ assigned to an ordinary-looking variable, a webhook URL. Those have no fixed sha
 
 ## Reproduce it
 
-```bash
-bun run ~/Work/ab/src/guard-variants.ts     # the four variants and the table above
-bun run ~/Work/ab/src/guard.ts              # the threshold sweep for one question
-python3 ~/Work/ab/src/build-guard-corpus.py # regenerate the corpus
-```
+**The `~/Work/ab` reproducer is gone (2026-12-01).** `guard-variants.ts`, `guard.ts`, and
+`build-guard-corpus.py` no longer exist, and the original 34-file corpus is lost. T-335
+rebuilt a 34-file corpus from the description above (16 secret, 18 clean, public
+documentation values only) and measured v1 and v2 on it. The rebuild, the table, and the
+method are in `docs/triage-secrets.md` on the `t335-…` branch of the triage-secrets
+repository; merge it before this page points at it as a stable path.
 
-The corpus is safe to commit: every credential in it is AWS's documented example key, Stripe's
-published test key, or an RFC 5737/2606 reserved value. That property is the one the guard is
-supposed to have and the corpus is the demonstration of it.
+The corpus is safe to commit. Its values are public documentation values (AWS's documented
+example key, Stripe's published test key, RFC 5737/2606 addresses) and synthetic tokens for
+the GitHub, npm, GitLab, Slack, Sentry, JWT, SMTP, database, docker-auth, k8s, and sshpass
+cases. Every synthetic
+token is random text that no service issues or accepts; none is live. That property is the
+one the guard is supposed to have and the corpus is the demonstration of it.
+
+### v2, measured 2026-12-01 (T-335)
+
+`scripts/triage-secrets.py` v2 adds a deterministic prefilter, chunked excerpts instead of
+the 20 KB skip, a content-hash cache, parallel calls, and a reason per row. On the rebuilt
+corpus: precision@10 stays 10/10 and the worst clean file stays 0.844, the warm run goes
+10.11 s → 5.00 s, and a cached run is 0.19 s. On a real 6-file, 405 KB diff it covers all
+405 KB in 3.86 s where v1 skipped the 293 KB `hub.go` and read 27 KB in 9.68 s.
+
+**The prefilter narrows; it does not prove a file is clean.** A placeholder-only file is
+annotated, not demoted; a match is a reason to look, never a reason to stop. A file ends
+early only when no rule matched anywhere. The floors are the limit: a value under 12
+characters for a random token, under 32 for hex, or under 16 for base32, on a name with no
+credential keyword, is not a candidate. `--no-prefilter` turns the early end off.
+
+Two findings worth keeping:
+
+- **The engine serialises.** Four concurrent calls to one local backend took 15.5 s where
+  one took 3.9 s. Concurrency does not reduce wall time with one engine; fewer and smaller
+  calls do.
+- **The harness redacts credential literals in a tool call.** A corpus written as full
+  literals comes back as `[REDACTED:…]` and tests nothing. Build each value from parts and
+  assert it survived.
 
 ## Caveats
 
@@ -153,4 +180,4 @@ Two more fixes the same day, both about the engine being absent rather than wron
 ## See also
 
 [MCP tools](../reference/mcp-tools.md) · [Answer payload](../reference/answer-payload.md) ·
-[Guardrails](../reference/guardrails.md) · [the measured comparison](https://micahn.github.io/onesystem-ab/)
+[Guardrails](../reference/guardrails.md) · the project's measured comparison

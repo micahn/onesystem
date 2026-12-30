@@ -8,7 +8,7 @@ engines: [julia, laya, rizzo]
 question_types: [choice, score, noul]
 status: reference
 tags: [reference, guardrails, confidence, calibration]
-measured_at: "2026-09-29, 100 cases across three corpora"
+measured_at: "2026-12-30, 100 cases across three corpora; julia baseline 2026-09-29"
 ---
 
 # Guardrails
@@ -34,21 +34,21 @@ is not a gate. That was measured against laya alone and does not generalise.
 
 | engine | high-band precision | base rate | usable as a gate? |
 |---|---|---|---|
-| **rizzo** | **100% — 52/52** | 85% | **yes: act on ≥0.70, escalate the rest** |
-| laya | 56% (18 answers) | 46% | no — real signal, nothing to act on |
-| julia | 54% (78 answers) | 50% | no — and 26 wrong answers reported above 0.90 |
+| **rizzo** (q4_k_m / q8_0 / CPU) | **56/58 · 52/52 · 51/51** | 84–86% | **yes: act on ≥0.70, escalate the rest** |
+| laya (vega, 0.5.1) | 23/37 (62%) | 49% | no — mean 0.66 right against 0.62 wrong; 2 wrong above 0.90 |
+| julia (2026-09-29) | 54% (78 answers) | 50% | no — and 26 wrong answers reported above 0.90 |
 
-"Real signal, nothing to act on" is worth being precise about, because it is the trap. laya's
+"Real signal, nothing to act on" is worth being precise about, because it is the trap. vega's
 high band is better than its base rate, so a threshold *appears* to work. But skipping the
-check on a band that is right 56% of the time automates the error rather than avoiding it.
+check on a band that is right 62% of the time automates the error rather than avoiding it.
 A gate has to be trustworthy in absolute terms, not merely better than nothing.
 
 **And note what rizzo says about itself**, on every response:
 `probability_status: ["uncalibrated_conditional_option_scores"]`. These are option scores,
-not frequencies, so `0.98` does not mean "98% likely to be right". The measured 52/52 is
-evidence that the *ordering* separates; it is not a claim that the magnitudes are
-frequencies. 52 cases of one corpus is a reason to try a threshold on your own questions,
-not a guarantee.
+not frequencies, so `0.98` does not mean "98% likely to be right". The measured 56/58,
+52/52 and 51/51 are evidence that the *ordering* separates; they are not a claim that the
+magnitudes are frequencies. 100 cases of one corpus is a reason to try a threshold on your
+own questions, not a guarantee.
 
 **So the doctrine is per-engine:** rizzo's confidence is worth ranking by, and laya's and
 julia's are not. Do not carry a threshold across engines — it means something different on
@@ -56,8 +56,9 @@ each, and on two of them it means nothing.
 
 ## 3. A confident wrong answer is worse than an uncertain one
 
-julia reports above `0.90` confidence on **26 wrong answers**, several at exactly `1.0`.
-rizzo and laya have **zero** wrong answers above `0.90`.
+julia reports above `0.90` confidence on **26 wrong answers** (2026-09-29), several at
+exactly `1.0`; vega (laya 0.5.1) has **2** wrong answers above `0.90`, and the rizzo
+variants have **zero**.
 
 This is why the uncertainty is the valuable part of the output. An uncertain wrong answer is
 one you would have checked. A confident wrong answer removes the reason to check, and
@@ -120,7 +121,7 @@ note is not finished.
 
 ## 9. Do not average engines
 
-Measured on the same 44 cases: rizzo alone 86.4%, three-model majority 65.9%. A majority
+Measured on 2026-09-29, on the same 44 cases: rizzo alone 86.4%, three-model majority 65.9%. A majority
 vote loses 20 points, because two weaker engines outvote the stronger one on exactly the
 cases it finds difficult. The ceiling for any router is 93.2% — three cases above rizzo
 alone — so there is almost nothing to win and a realistic strategy loses a lot.

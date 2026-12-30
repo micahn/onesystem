@@ -128,25 +128,27 @@ julia gives you the full map on every type. laya and rizzo give you only the sca
 `noul`, so there is no way to see *how far* from the boundary an answer sits beyond the
 scalar itself, and no second opinion to cross-check against.
 
-## Measured behaviour on this machine
+## Measured behaviour (2026-12-30)
 
-100 cases, three corpora, all three engines, every case asked twice.
+100 cases, three corpora, every case asked twice. Julia was not re-measured; its column is
+the 2026-09-29 baseline.
 
-| | laya | julia | rizzo |
+| | vega (laya 0.5.1) | julia (2026-09-29) | rizzo (q4_k_m / q8_0 / CPU) |
 |---|---|---|---|
-| correct | 46/100 | 50/100 | **85/100** |
-| mean confidence when right | 0.595 | 0.855 | 0.730 |
-| mean confidence when wrong | 0.582 | 0.787 | 0.326 |
-| gap | +0.012 | +0.068 | **+0.404** |
-| precision in the high band (≥ 0.70) | 56% | 54% | **100% (52/52)** |
-| lowest confidence ever reported | 0.31 | 0.00 | 0.05 |
+| correct | 49/100 | 50/100 | **84 / 85 / 86 per 100** |
+| mean confidence when right | 0.66 | 0.855 | 0.73–0.74 |
+| mean confidence when wrong | 0.62 | 0.787 | 0.31–0.37 |
+| precision in the high band (≥ 0.70) | 23/37 (62%) | 54% | **56/58 · 52/52 · 51/51** |
+| wrong answers above 0.90 | 2 | 26 | 0 |
 
-The gap row is the one to act on. A model whose confidence does not separate right from
-wrong cannot be gated on, and two of the three cannot.
+The separation between right and wrong is the thing to act on. A model whose confidence
+barely moves between the two cannot be gated on, and two of the three cannot.
 
-`julia` reporting a low of `0.00` while its high band is 54% correct is worth stating
-plainly: it *can* express doubt, and doing so does not help, because the rest of the range
-is saturated near 0.85 and carries 26 wrong answers above `0.90`.
+`julia` reported a low of `0.00` on the 2026-09-29 run while its high band was 54% correct:
+it *can* express doubt, and doing so does not help, because the rest of the range is
+saturated near 0.85 and carries 26 wrong answers above `0.90`. `vega`'s confidence barely
+separates right from wrong (mean 0.66 when right against 0.62 when wrong) and 2 of its
+answers above 0.90 are wrong.
 
 ## See also
 

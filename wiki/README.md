@@ -118,18 +118,20 @@ confidence is only worth reading on some engines. See
 5 use cases are `proven`, with numbers in their notes. 29 are `candidate` — payload
 written, not yet run against real data. The wiki does not blur that line.
 
-Everything marked measured was measured on this machine: onesystem with laya 0.3.21, julia
-0.1.0 and rizzo-flow 4b q8, on an AMD RX 9070 XT with rizzo on Vulkan. The headline
-comparison across 100 cases is published separately:
+The 2026-12-30 comparison measured laya 0.5.1 (vega), rizzo 4B q4_k_m and q8_0 on Vulkan,
+and rizzo 4B q8_0 on CPU, on an AMD RX 9070 XT and Ryzen 7 5800X. Julia's numbers are the
+2026-09-29 baseline; its runtime was not re-measured. The headline comparison across 100
+cases is published separately:
 **[the A/B/C writeup](https://micahn.github.io/onesystem-ab/)**.
 
 Findings that overturned an earlier draft of this wiki are kept in, because a wiki that
 only records its successes is not worth maintaining:
 
 - **Confidence is a gate — on rizzo, and not on the other two.** The previous version of
-  this page said it was not a gate at all, on the strength of laya alone. Measured: rizzo's
-  high-confidence band is 52/52 correct, laya's is 56% against a 46% base rate, julia's is
-  54% against 50% with 26 wrong answers reported above `0.90`.
+  this page said it was not a gate at all, on the strength of laya alone. The 2026-12-30
+  measurement found rizzo's high-confidence band correct 56/58 (q4_k_m), 52/52 (q8_0) and
+  51/51 (CPU); vega (laya 0.5.1) was 23/37 with 2 wrong answers above `0.90`, and julia's
+  2026-09-29 run was 54% against 50% with 26 wrong answers reported above `0.90`.
 - **Do not average them.** rizzo alone 86.4%, three-model majority 65.9%, and the ceiling
   for any router is 93.2% — three cases of headroom.
 - **laya and julia are not independent.** On 9 of 44 cases they agreed with each other

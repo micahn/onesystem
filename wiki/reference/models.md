@@ -28,8 +28,8 @@ The widest surface of the three, and the only engine with more than `predict`: `
 `route` can pick a workflow from a description without a language model in the loop, and
 `shortlist` does high-cardinality ranking by embedding the options and keeping the top *k*.
 
-Needs `state` as an **object**. Runs on torch, so it wants a working accelerator — it is the
-heaviest of the three at 2.9 GB.
+Needs `state` as an **object**. Runs on torch, so it wants a working accelerator — the
+classic encoder is 2.9 GB; the 0.5 default (vega) is larger, see the measurement below.
 
 Two things worth knowing that its own docs do not lead with:
 
@@ -49,6 +49,12 @@ encoder. The answer keeps laya's shape (`choice`, `score`, `noul`, `probabilitie
 `answer_confidence`) and adds vega's fields; `laya-mcp-server` still ships. It needs torch,
 so it needs a PyTorch-supported accelerator or CPU.
 
+**Measured 2026-12-30 (vega, laya 0.5.1, ROCm 6.4):** 49/100, 69 ms warm, 2.28 GB
+VRAM, 29.4 s cold, 17.4 GB install. Its confidence does not separate right from wrong
+(mean 0.66 when right, 0.62 when wrong; 23/37 in the >= 0.70 band; 2 wrong answers above
+0.90), so it cannot gate an unattended call. Use it for fast, low-VRAM decisions where a
+person reads the answer.
+
 ## julia
 
 **<https://huggingface.co/SupersonicLabs/Julia-1>** (package `supersonic-julia`)
@@ -63,28 +69,42 @@ The reason to be careful with it: it reports above `0.90` confidence on 26 wrong
 several at exactly `1.0`, and it reliably picks the cheap or delegating option — more memory
 over streaming, grow the partition over pruning, wait and watch over escalating.
 
+Not re-measured on 2026-12-30: its runtime was not part of that trial. The numbers above
+are from 2026-09-29.
+
 ## rizzo
 
 **<https://github.com/Rizzo-AI-Academy/rizzo-flow>**
 
 Ships its own server, its own pinned llama.cpp runtime and its own weights, and is installed
 by cloning rather than resolved from a manifest. It is the only one of the three that runs
-on AMD over Vulkan, which is what makes it usable on this machine at all.
+on AMD over Vulkan, which is what makes it usable on AMD hardware at all.
 
 Needs `state` as either an object **or** a string — the only engine that does — which makes
 it the portable choice when a caller does not want to branch. Reports its own internals per
 call: input tokens, inference time, queue time, peak device bytes.
 
 By a wide margin the most accurate of the three, and the only one whose confidence is usable
-as a gate: 52 of 52 correct in its high-confidence band.
+as a gate.
+
+**Measured 2026-12-30 (100 cases, --repeat 2):**
+
+| variant | pooled accuracy | high band (>= 0.70) | wrong above 0.90 | warm | cold | VRAM | install + weights |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 4B q4_k_m, Vulkan | 84/100 | 56/58 | 0 | 334 ms | 7.5 s | 4.54 GB | 2.75 GB |
+| 4B q8_0, Vulkan | 85/100 | 52/52 | 0 | 378 ms | 18.2 s | 6.40 GB | 4.52 GB |
+| 4B q8_0, CPU | 86/100 | 51/51 | 0 | 7.0 s | 10.3 s | 0 GB | 4.52 GB |
+
+The recommended default is `q4_k_m` on Vulkan: one case behind q8_0, 1.86 GB less VRAM,
+and a 7.5 s cold start. CPU is for when the GPU must stay free.
 
 It also has its own benchmark suite and published results upstream, which are worth reading
 if you want numbers that are not from this machine.
 
 **Upstream is quiet (checked 2026-11-21).** `rizzo-flow` has had no code commits since
 2026-09-25; there are 11 open issues and 14 open PRs, and the org's recent work is
-`rizzo-pii` and `rizzo-ocr`, not the decision engine. The weights and runtime here are
-unchanged and the measurements still hold, but do not expect fixes upstream.
+`rizzo-pii` and `rizzo-ocr`, not the decision engine. The weights and runtime are unchanged;
+the 2026-12-30 measurements above are the current numbers, but do not expect fixes upstream.
 
 ## When to read past this wiki
 

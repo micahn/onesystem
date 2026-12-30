@@ -8,7 +8,7 @@ engines: [julia, laya, rizzo]
 question_types: [choice, score, noul]
 status: reference
 tags: [reference, compatibility, requirements, portability]
-measured_at: "2026-09-29, onesystem 0.3.x, laya 0.3.21, julia 0.1.0, rizzo-flow 4b q8"
+measured_at: "2026-12-30, 100 cases across three corpora; laya 0.5.1 (vega), rizzo 4B q4_k_m/q8_0/CPU; julia 0.1.0 baseline 2026-09-29"
 ---
 
 # What a model has to provide to be usable
@@ -138,13 +138,14 @@ Each item is a requirement, with where it is checked.
 4. **A probability per option.** Without one there is no argmax, so there is no answer —
    the engine has to rank, not just choose.
 5. **A confidence, or an honest absence of one.** This is the requirement that decides
-   whether the engine is usable *unattended*, and the three installed engines answer it very
-   differently: rizzo's high-confidence band was 52/52 correct across 100 cases, laya's
-   56% against a 46% base rate, julia's 54% against 50% with 26 wrong answers reported above
-   `0.90`. Two of the three cannot be gated on. See [Choosing an engine](../patterns/choosing-an-engine.md).
+   whether the engine is usable *unattended*. On the 2026-12-30 run every rizzo variant's
+   high-confidence band was reliable (q4_k_m 56/58, q8_0 52/52, CPU 51/51), while vega
+   (laya 0.5.1) was 23/37 with 2 wrong answers above `0.90`; julia's 2026-09-29 run was 54%
+   against a 50% base rate with 26 wrong answers reported above `0.90`. Two of the three
+   cannot be gated on. See [Choosing an engine](../patterns/choosing-an-engine.md).
 6. **Stability.** A threshold is only meaningful if the same input gives the same answer.
-   All three measured engines were fully deterministic across repeated runs — 100/100
-   identical answers — which is what makes any of this measurable at all.
+   Every engine in the 2026-12-30 run was fully deterministic across repeated runs —
+   100/100 repeat pairs were identical — which is what makes any of this measurable at all.
 7. **A declared tool surface.** onesystem will not start a model to ask it what tools it
    has, because `/catalog` has to answer without loading anything. `tools` is declared in
    config, and a backend that declares an empty list is refused rather than given a block

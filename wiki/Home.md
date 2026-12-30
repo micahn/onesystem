@@ -116,10 +116,11 @@ The inputs can be made identical. Three things cannot:
    polarity, confidence is named three different ways, and one engine returns two different
    confidence numbers in the same object. A reader that parses all of them with one function
    silently mis-scores two.
-3. **Whether the confidence means anything.** Measured over 100 cases, one engine's
-   high-confidence band was 100% correct and the other two were 56% and 54% — worse than
-   useless as a gate. The same threshold code is correct on one engine and an error factory on
-   another.
+3. **Whether the confidence means anything.** Measured over 100 cases on 2026-12-30, the
+   rizzo variants' high-confidence bands were 56/58, 52/52 and 51/51 correct; vega (laya
+   0.5.1) was 23/37 with 2 wrong answers above 0.90, and julia's 2026-09-29 run was 54%
+   against a 50% base rate. The same threshold code is correct on one engine and an error
+   factory on another.
 
 All of it is measured, not asserted:
 **[what a model has to provide](reference/compatibility.md)** is the contract page, and
@@ -166,8 +167,12 @@ draft of these notes. They are kept in, because a wiki that only records its suc
 worth maintaining.
 
 - **Confidence is per-engine.** An earlier version of this page said flatly that it is not a
-  gate, on the strength of one engine. It is a gate on rizzo and is not on laya or julia,
-  which is a more useful sentence than the one it replaced.
+  gate, on the strength of one engine. On the 2026-12-30 run it is a gate on every rizzo
+  variant and is not on vega (laya 0.5.1) or julia, which is a more useful sentence than the
+  one it replaced.
+- **The default is `q4_k_m` on Vulkan.** Measured 2026-12-30, it trails q8_0 by one case
+  (84/100 against 85/100) with 1.86 GB less VRAM and a 7.5 s cold start. CPU scores 86/100
+  with zero VRAM but takes 7.0 s warm.
 - **`state` quality is the biggest lever, and padding it usually hurts.** Focused beat
   verbose 2 times out of 3, by ~0.65 both times. The third is the interesting one: verbose
   scored *higher* and was still wrong, so the failure mode is a confident error rather than a
