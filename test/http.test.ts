@@ -297,6 +297,86 @@ describe("catalog schemas", () => {
   })
 })
 
+describe("predict catalog guide", () => {
+  const models = ["laya", "julia", "rizzo"] as const
+
+  async function catalogModels() {
+    const backends = Object.fromEntries(
+      models.map((name) => [name, new FakeBackend({ name, tools: [{ name: "predict" }] })]),
+    ) as Record<(typeof models)[number], FakeBackend>
+    const { url } = await listen(portOf(backends))
+    return url
+  }
+
+  async function predictOf(url: string, backend: string) {
+    const catalog = (await (await fetch(`${url}/catalog`)).json()) as {
+      backends: {
+        backend: string
+        tools: { tools: { name: string; description: string; inputSchema: unknown }[] }
+      }[]
+    }
+    const entry = catalog.backends.find((b) => b.backend === backend)!
+    return entry.tools.tools.find((t) => t.name === "predict")!
+  }
+
+  test("the description states the result is a JSON string to parse", async () => {
+    const url = await catalogModels()
+    for (const model of models) {
+      const { description } = await predictOf(url, model)
+      expect(description).toMatch(/JSON string/i)
+      expect(description).toMatch(/parse/i)
+    }
+  })
+
+  test("the description names choice, noul and score with their criteria shapes", async () => {
+    const url = await catalogModels()
+    for (const model of models) {
+      const { description } = await predictOf(url, model)
+      const clauses = description.split(/[.;\n]+/)
+      expect(clauses.some((c) => /choice/i.test(c) && /object/i.test(c))).toBe(true)
+      expect(clauses.some((c) => /noul/i.test(c) && /object/i.test(c))).toBe(true)
+      expect(clauses.some((c) => /score/i.test(c) && /array/i.test(c))).toBe(true)
+    }
+  })
+
+  test("the description shows one compact example call", async () => {
+    const url = await catalogModels()
+    for (const model of models) {
+      const { description } = await predictOf(url, model)
+      expect(description).toMatch(/example/i)
+      expect(description).toMatch(/state/i)
+      expect(description).toMatch(/questions/i)
+      expect(description).toMatch(/criteria/i)
+      expect(description).toMatch(/["']?type["']?\s*:\s*["']?(choice|noul|score)/i)
+    }
+  })
+
+  test("the input schema describes questions as a map of typed questions with criteria", async () => {
+    type QuestionSchema = { type?: string; required?: string[]; [key: string]: unknown }
+    type PredictSchema = {
+      required?: string[]
+      properties?: { questions?: { type?: string; additionalProperties?: QuestionSchema } }
+    }
+
+    const url = await catalogModels()
+    for (const model of models) {
+      const { inputSchema } = await predictOf(url, model)
+      const schema = inputSchema as PredictSchema
+      expect(schema.required).toEqual(expect.arrayContaining(["state", "questions"]))
+      const questions = schema.properties?.questions
+      expect(questions?.type).toBe("object")
+      const question = questions?.additionalProperties
+      expect(question?.type).toBe("object")
+      expect(question?.required).toEqual(expect.arrayContaining(["type", "criteria"]))
+      const shape = JSON.stringify(question ?? null)
+      for (const type of ["choice", "noul", "score"]) expect(shape).toMatch(new RegExp(type, "i"))
+      expect(shape).toMatch(/object/i)
+      expect(shape).toMatch(/array/i)
+    }
+  })
+
+})
+
 describe("client disconnect", () => {
   // The signal path used to be declared in the interface, threaded through the supervisor,
   // and then never populated: `http.ts` called `call` with three arguments. So a client

@@ -62,7 +62,10 @@ describe("readiness", () => {
     expect(backend.tools).toEqual(["predict"])
     expect(backend.state).toBe("cold")
 
-    const result = (await call(backend, { state: "s", questions: { q: { type: "choice" } } })) as any
+    const result = (await call(backend, {
+      state: "s",
+      questions: { q: { type: "choice", criteria: { a: "A", b: "B" } } },
+    })) as any
     expect(backend.state).toBe("warm")
     expect(result.isError).toBe(false)
     expect(JSON.parse(result.content[0].text)).toEqual({ answers: { cause: { type: "choice", choice: "pool" } } })
@@ -76,11 +79,14 @@ describe("readiness", () => {
     // The service selects by name and has no default, so this is the entire shape change.
     const { fetch, seen } = fakeService()
     const backend = new SystemOneServeBackend("r", spec({ command: longRunning, model: "rizzo-flow-4b-q8_0" }), { fetch })
-    await call(backend, { state: "the state", questions: { q: { type: "noul" } } })
+    await call(backend, {
+      state: "the state",
+      questions: { q: { type: "noul", criteria: { false: "No", true: "Yes" } } },
+    })
     expect(seen[0]!.body).toEqual({
       model: "rizzo-flow-4b-q8_0",
       state: "the state",
-      questions: { q: { type: "noul" } },
+      questions: { q: { type: "noul", criteria: { false: "No", true: "Yes" } } },
     })
     await backend.quiesce()
   })
@@ -124,6 +130,110 @@ describe("what the transport refuses", () => {
     await expect(call(backend, { state: "s", questions: {} })).rejects.toThrow(/422/)
     await expect(call(backend, { state: "s", questions: {} })).rejects.toThrow(/body.*model/)
     await backend.quiesce()
+  })
+})
+
+describe("predict argument shape errors", () => {
+  /** A validator must refuse malformed arguments before any process can start. */
+  const refuseSpawn = (() => {
+    throw new Error("argument validation must refuse before spawning")
+  }) as never
+
+  const errorOf = async (backend: SystemOneServeBackend, args: unknown): Promise<Error> => {
+    const outcome = await call(backend, args).then(
+      () => null,
+      (err: unknown) => err,
+    )
+    expect(outcome).toBeInstanceOf(Error)
+    return outcome as Error
+  }
+
+  test("questions that are not an object name the expected map shape", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, { state: "s", questions: "not an object" })
+    expect(err.message).toMatch(/questions/i)
+    expect(err.message).toMatch(/object/i)
+    expect(err.message).toMatch(/type/i)
+    expect(err.message).toMatch(/criteria/i)
+    expect(seen).toHaveLength(0)
+    expect(backend.state).toBe("cold")
+  })
+
+  test("a question with no type names choice, noul and score", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, {
+      state: "s",
+      questions: { cause: { criteria: { a: "A", b: "B" } } },
+    })
+    expect(err.message).toMatch(/type/i)
+    expect(err.message).toMatch(/choice/i)
+    expect(err.message).toMatch(/noul/i)
+    expect(err.message).toMatch(/score/i)
+    expect(seen).toHaveLength(0)
+  })
+
+  test("a question with an unknown type names the three valid types", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, {
+      state: "s",
+      questions: { cause: { type: "rating", criteria: { a: "A", b: "B" } } },
+    })
+    expect(err.message).toMatch(/type/i)
+    expect(err.message).toMatch(/choice/i)
+    expect(err.message).toMatch(/noul/i)
+    expect(err.message).toMatch(/score/i)
+    expect(seen).toHaveLength(0)
+  })
+
+  test("score criteria that is not an array names the expected ordered array", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, {
+      state: "s",
+      questions: { severity: { type: "score", criteria: { low: "Low", high: "High" } } },
+    })
+    expect(err.message).toMatch(/score/i)
+    expect(err.message).toMatch(/criteria/i)
+    expect(err.message).toMatch(/array/i)
+    expect(seen).toHaveLength(0)
+  })
+
+  test("choice criteria that is not an object names the expected object", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, {
+      state: "s",
+      questions: { cause: { type: "choice", criteria: ["a", "b"] } },
+    })
+    expect(err.message).toMatch(/choice/i)
+    expect(err.message).toMatch(/criteria/i)
+    expect(err.message).toMatch(/object/i)
+    expect(seen).toHaveLength(0)
+  })
+
+  test("noul criteria that is not an object names the expected object", async () => {
+    const { fetch, seen } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, {
+      state: "s",
+      questions: { ok: { type: "noul", criteria: ["no", "yes"] } },
+    })
+    expect(err.message).toMatch(/noul/i)
+    expect(err.message).toMatch(/criteria/i)
+    expect(err.message).toMatch(/object/i)
+    expect(seen).toHaveLength(0)
+  })
+
+  test("a state of the wrong type names string and object", async () => {
+    const { fetch } = fakeService()
+    const backend = new SystemOneServeBackend("r", spec({ command: longRunning }), { fetch, spawn: refuseSpawn })
+    const err = await errorOf(backend, { state: 42, questions: {} })
+    expect(err.message).toMatch(/state/i)
+    expect(err.message).toMatch(/string/i)
+    expect(err.message).toMatch(/object/i)
   })
 })
 
