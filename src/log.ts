@@ -17,11 +17,12 @@ function threshold(): number {
 }
 
 /**
- * Format one line for both the daemon and plugin.
+ * Format one line for both the daemon and plugin. Every line opens with an ISO 8601 UTC
+ * timestamp so `daemon.log` can be placed in time.
  */
 export function formatLine(scope: string, level: Level, msg: string, extra?: Record<string, unknown>): string {
   const tail = extra && Object.keys(extra).length > 0 ? " " + JSON.stringify(extra) : ""
-  return `[onesystem:${scope}] ${level} ${msg}${tail}\n`
+  return `${new Date().toISOString()} [onesystem:${scope}] ${level} ${msg}${tail}\n`
 }
 
 export interface Logger {

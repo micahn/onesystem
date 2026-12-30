@@ -81,7 +81,7 @@ export class SystemOneBackendImpl implements Backend {
     const body = (ctx.params as { arguments?: unknown }).arguments
 
     try {
-      return await this.#ledger.track(() => this.#forward(ctx, body), ctx.params)
+      return await this.#ledger.track(() => this.#forward(ctx, body), ctx.params, ctx.tool, ctx.surface)
     } catch (err) {
       this.#reachable = false
       if (err instanceof BackendError) throw err

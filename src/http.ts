@@ -94,7 +94,7 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
       }
 
       // Forward disconnects so abandoned calls can release backend resources.
-      const result = (await backends.call(backendName, method, params, inFlight.get(transport))) ?? {}
+      const result = (await backends.call(backendName, method, params, inFlight.get(transport), "mcp")) ?? {}
 
       // And strip it again on the way out, so the catalog opencode caches reads
       // `predict`. Renaming only in one direction would break the other.
@@ -258,6 +258,7 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
           "tools/call",
           { name, arguments: body.arguments ?? {} },
           clientDisconnect(req, res).signal,
+          "call",
         )
       } catch (err) {
         // Answer an unrecognized name with the names the backend does take. The declared

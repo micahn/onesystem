@@ -212,7 +212,7 @@ export class StdioMcpBackend implements Backend {
           // 120s onesystem is configured for.
           { signal: ctx.signal, timeout: ctx.timeoutMs },
         )
-      }, ctx.params)
+      }, ctx.params, ctx.tool, ctx.surface)
     } catch (err) {
       if (ctx.signal?.aborted) {
         throw new BackendError(this.name, `${ctx.method} was cancelled: ${describeError(err)}`, err)

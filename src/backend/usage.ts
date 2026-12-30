@@ -18,6 +18,10 @@ export interface Usage {
   answered: number
   /** Answered questions by type: `{ choice: 12, noul: 3 }`. */
   byType: Record<string, number>
+  /** Completed calls by bare tool name: `{ predict: 12 }`. */
+  byTool: Record<string, number>
+  /** Completed calls by calling surface: `{ call: 8, mcp: 4 }`. */
+  bySurface: Record<string, number>
 }
 
 export const emptyUsage = (): Usage => ({
@@ -29,6 +33,8 @@ export const emptyUsage = (): Usage => ({
   outBytes: 0,
   answered: 0,
   byType: {},
+  byTool: {},
+  bySurface: {},
 })
 
 /** Bytes of a JSON payload, or 0 for something that will not serialise. */
@@ -91,15 +97,19 @@ export async function record<T>(
   now: () => number = Date.now,
   /** The request payload, for the byte count. */
   sent?: unknown,
+  /** Bare tool name, to count this call under its tool. */
+  tool?: string,
+  /** Calling surface, to count this call under its surface. */
+  surface?: string,
 ): Promise<T> {
   const started = now()
   if (sent !== undefined) usage.inBytes += byteSize(sent)
   try {
     const result = await run()
-    finish(usage, now() - started, false, result)
+    finish(usage, now() - started, false, result, tool, surface)
     return result
   } catch (err) {
-    finish(usage, now() - started, true)
+    finish(usage, now() - started, true, undefined, tool, surface)
     throw err
   }
 }
@@ -107,9 +117,18 @@ export async function record<T>(
 /**
  * Include failures in call and timing totals so a broken backend cannot appear fast.
  */
-export function finish(usage: Usage, ms: number, failed: boolean, result?: unknown): void {
+export function finish(
+  usage: Usage,
+  ms: number,
+  failed: boolean,
+  result?: unknown,
+  tool?: string,
+  surface?: string,
+): void {
   usage.calls++
   if (failed) usage.errors++
+  if (tool) usage.byTool[tool] = (usage.byTool[tool] ?? 0) + 1
+  if (surface) usage.bySurface[surface] = (usage.bySurface[surface] ?? 0) + 1
   usage.lastMs = Math.round(ms)
   const prior = usage.meanMs === null ? 0 : usage.meanMs * (usage.calls - 1)
   usage.meanMs = Math.round((prior + ms) / usage.calls)
@@ -161,11 +180,11 @@ export class CallLedger {
    * Track all backend work, including startup. Validate unsupported methods before
    * entering this function so rejected requests do not count as model calls.
    */
-  async track<T>(run: () => Promise<T>, sent?: unknown): Promise<T> {
+  async track<T>(run: () => Promise<T>, sent?: unknown, tool?: string, surface?: string): Promise<T> {
     this.#inflight++
     this.#lastActivityAt = this.now()
     try {
-      return await record(this.usage, run, this.now, sent)
+      return await record(this.usage, run, this.now, sent, tool, surface)
     } finally {
       // Release on success, failure, and cancellation.
       this.#inflight--

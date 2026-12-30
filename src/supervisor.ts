@@ -162,10 +162,12 @@ export class Supervisor implements BackendPort {
     method: string,
     params: Record<string, unknown> | undefined,
     signal?: AbortSignal,
+    surface?: string,
   ): Promise<unknown> {
     const backend = this.get(name)
     const timeoutMs = this.config.requestTimeoutSecs * 1000
     const started = Date.now()
+    const tool = method === "tools/call" ? bareToolName(params?.name, backend.toolPrefix) : undefined
     if (backend.state === "cold") {
       log.info("cold start requested", { name, method })
     }
@@ -175,13 +177,16 @@ export class Supervisor implements BackendPort {
     try {
       // Abort the work first. Bound the wait too, in case an adapter ignores cancellation.
       const result = await withTimeout(
-        backend.call({ method, params, signal: combined, timeoutMs }),
+        backend.call({ method, params, signal: combined, timeoutMs, tool, surface }),
         timeoutMs + 1000,
         `${name} ${method}`,
       )
-      log.debug("forwarded", { name, method, ms: Date.now() - started })
+      const durationMs = Date.now() - started
+      log.debug("forwarded", { name, method, ms: durationMs })
+      recordCall(name, tool, "ok", durationMs, surface)
       return result
     } catch (err) {
+      recordCall(name, tool, "error", Date.now() - started, surface)
       if (err instanceof BackendError) throw err
       if (deadline.timedOut()) {
         throw new BackendError(name, `${method} exceeded ${timeoutMs}ms`, err)
@@ -217,4 +222,30 @@ export class Supervisor implements BackendPort {
   snapshot(): { backends: BackendStatus[] } {
     return { backends: [...this.#backends.values()].map((b) => b.describe()) }
   }
+}
+
+/**
+ * A caller controls the tool name, so bound it before it reaches a log line or a
+ * counter key. The product prefix is stripped so the bare name is what gets counted.
+ */
+const MAX_TOOL_NAME = 80
+
+function bareToolName(raw: unknown, prefix: string | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined
+  const bare = prefix && raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+  return bare.length > MAX_TOOL_NAME ? `${bare.slice(0, MAX_TOOL_NAME)}...` : bare
+}
+
+/**
+ * One info line per tool call, with no payload, so predict use can be analysed.
+ */
+function recordCall(
+  backend: string,
+  tool: string | undefined,
+  outcome: "ok" | "error",
+  durationMs: number,
+  surface: string | undefined,
+): void {
+  if (tool === undefined) return
+  log.info("call", { backend, tool, outcome, durationMs, surface })
 }
