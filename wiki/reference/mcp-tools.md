@@ -100,6 +100,34 @@ getting it wrong at either layer produces a null that reads like a model failure
 `isError: true` and a plain-text validation message, not as a JSON-RPC error. See
 [compatibility](compatibility.md#a-refusal-is-not-a-json-rpc-error).
 
+## Predict quickstart
+
+Call `tools.predict` with `{ state, questions }`. Each question has a `type` (`choice`,
+`noul` or `score`), optional `instructions`, and `criteria`:
+
+- `choice`: `criteria` is `{ label: description }`.
+- `noul`: `criteria` is `{ "false": ..., "true": ... }`.
+- `score`: `criteria` is an ordered array of rubric strings.
+
+The result is a JSON string, so parse it with `JSON.parse` before reading `.answers`:
+
+```javascript
+const answer = JSON.parse(await tools.predict({
+  state: { situation: "The payments endpoint returns 503 for 4% of requests." },
+  questions: {
+    cause: {
+      type: "choice",
+      instructions: "What is the proximate cause?",
+      criteria: { pool: "The pool is saturated.", upstream: "The upstream service is degraded." },
+    },
+  },
+}));
+console.log(answer.answers.cause);
+```
+
+Check the catalog's `state` type first: laya accepts a structured object, julia takes a
+string, and rizzo takes either.
+
 ## Every tool returns a JSON string
 
 Whichever engine answers, the tool resolves to a **string** — that is what the plugin hands

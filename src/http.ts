@@ -30,7 +30,7 @@ import { daemonUrl } from "./paths.ts"
 import { healthReport } from "./health.ts"
 import { run } from "./subprocess.ts"
 import { attribute, VramReader } from "./vram.ts"
-import { modelFor } from "./models.ts"
+import { modelFor, PREDICT_DESCRIPTION } from "./models.ts"
 import { describeError, withTimeout } from "./async.ts"
 import { logger } from "./log.ts"
 import { VERSION } from "./version.ts"
@@ -218,8 +218,10 @@ export async function serve(config: Config, backends: BackendRoutes): Promise<Ru
               // A tool the model describes says so, and an undescribed one stays open:
               // either way the backend validates its own arguments.
               description:
-                `${backendName} ${tool}. Forwards its arguments to ${backendName} unchanged; ` +
-                `see the backend's own tools/list for the authoritative schema.`,
+                tool === "predict"
+                  ? PREDICT_DESCRIPTION
+                  : `${backendName} ${tool}. Forwards its arguments to ${backendName} unchanged; ` +
+                    `see the backend's own tools/list for the authoritative schema.`,
               inputSchema: { type: "object", additionalProperties: true, ...schemas[tool] },
             })),
           },

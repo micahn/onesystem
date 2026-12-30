@@ -99,6 +99,64 @@ export interface ModelSpec {
   }
 }
 
+/**
+ * What each predict question carries. The three types differ in their criteria shape, so a
+ * client needs all three in one place before it can build a valid payload.
+ */
+const QUESTION_SCHEMA = {
+  type: "object",
+  required: ["type", "criteria"],
+  properties: {
+    type: {
+      type: "string",
+      enum: ["choice", "noul", "score"],
+      description:
+        "choice takes criteria as a {label: description} object; noul takes criteria as a {false, true} object; score takes criteria as an ordered array of rubric strings.",
+    },
+    instructions: { type: "string" },
+    criteria: {
+      description:
+        "choice and noul take an object; score takes an ordered array of rubric strings.",
+      oneOf: [
+        {
+          type: "object",
+          description: "choice: {label: description}; noul: {false: ..., true: ...}",
+          additionalProperties: { type: "string" },
+        },
+        {
+          type: "array",
+          description: "score: ordered rubric levels, lowest first",
+          items: { type: "string" },
+        },
+      ],
+    },
+  },
+}
+
+function predictSchema(state: unknown): ToolSchema {
+  return {
+    properties: {
+      state,
+      questions: {
+        type: "object",
+        description: "Map of a caller-chosen question id to a question with type and criteria.",
+        additionalProperties: QUESTION_SCHEMA,
+      },
+    },
+    required: ["state", "questions"],
+  }
+}
+
+/** The catalog description for `predict`, shared by every model that publishes it. */
+export const PREDICT_DESCRIPTION =
+  `Answer typed questions about one state. The result is a JSON string; parse it with JSON.parse and read answers. ` +
+  `Each question has a type, optional instructions, and criteria. ` +
+  `type choice takes criteria as an object mapping each label to a description. ` +
+  `type noul takes criteria as an object with "false" and "true" keys. ` +
+  `type score takes criteria as an ordered array of rubric strings. ` +
+  `Example: {"state": {"situation": "..."}, "questions": {"cause": {"type": "choice", "instructions": "What is the cause?", "criteria": {"pool": "The pool is saturated.", "upstream": "The upstream service is degraded."}}}}. ` +
+  `See inputSchema for the state type this backend accepts.`
+
 export const MODELS: readonly ModelSpec[] = [
   {
     name: "laya",
@@ -122,13 +180,7 @@ export const MODELS: readonly ModelSpec[] = [
     // predict takes a structured state. The other tools are left undescribed until
     // someone has a payload to check against them.
     toolSchemas: {
-      predict: {
-        properties: {
-          state: { type: ["string", "object", "array"] },
-          questions: { type: "object" },
-        },
-        required: ["state", "questions"],
-      },
+      predict: predictSchema({ type: ["string", "object", "array"] }),
     },
   },
   {
@@ -145,13 +197,7 @@ export const MODELS: readonly ModelSpec[] = [
     // `state: string` is the shim's declared type and is not widened here: the two models
     // disagree, and this is where a client finds out. Coercing a dict would hide it.
     toolSchemas: {
-      predict: {
-        properties: {
-          state: { type: "string" },
-          questions: { type: "object" },
-        },
-        required: ["state", "questions"],
-      },
+      predict: predictSchema({ type: "string" }),
     },
   },
   {
@@ -179,13 +225,7 @@ export const MODELS: readonly ModelSpec[] = [
     tools: ["predict"],
     toolPrefix: "rizzo",
     toolSchemas: {
-      predict: {
-        properties: {
-          state: { type: ["string", "object", "array"] },
-          questions: { type: "object" },
-        },
-        required: ["state", "questions"],
-      },
+      predict: predictSchema({ type: ["string", "object", "array"] }),
     },
   },
 ]
